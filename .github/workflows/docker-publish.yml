@@ -2,9 +2,13 @@ name: Docker — Build & Publish Server Image
 
 on:
   push:
-    branches: [main]
+    branches: [main, next]
     tags: ["v*"]
   workflow_dispatch:
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 env:
   REGISTRY: ghcr.io
@@ -110,3 +114,4 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: frontend-dist.tar.gz
+          prerelease: ${{ contains(github.ref_name, '-') }}

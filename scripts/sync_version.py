@@ -133,7 +133,7 @@ def _check_rule(repo_root: Path, rule: VersionRule, expected: str) -> list[str]:
     target = repo_root / rule.rel_path
     if not target.is_file():
         return [f"{rule.rel_path}: fichier introuvable"]
-    text = _read_preserve_newlines(target)
+    text = _read_preserve_newlines(target).replace("\r\n", "\n")
     matches = _match_bounds(rule, text)
     if len(matches) < rule.min_matches:
         return [
@@ -195,13 +195,16 @@ def sync_versions(repo_root: Path = REPO_ROOT, version: str | None = None) -> li
         file_path = repo_root / rel_path
         if not file_path.is_file():
             raise FileNotFoundError(f"Fichier cible introuvable : {file_path}")
-        content = _read_preserve_newlines(file_path)
+        raw_content = _read_preserve_newlines(file_path)
+        has_crlf = "\r\n" in raw_content
+        content = raw_content.replace("\r\n", "\n")
         changed = False
         for rule in rules:
             content, rule_changed = _apply_rule(content, rule, target_version)
             changed = changed or rule_changed
         if changed:
-            _write_preserve_newlines(file_path, content)
+            out_content = content.replace("\n", "\r\n") if has_crlf else content
+            _write_preserve_newlines(file_path, out_content)
             modified_files.append(rel_path)
     return modified_files
 

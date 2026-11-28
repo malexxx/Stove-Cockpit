@@ -2,8 +2,13 @@ name: Android — Build APK & Play Store AAB
 
 on:
   push:
+    branches: [next]
     tags: ["v*"]
   workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   detect-changes:
@@ -20,9 +25,15 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Check Android-relevant changes since previous tag
+      - name: Check Android-relevant changes
         id: check
-        run: python scripts/check_mobile_changes.py --platform android --event "${{ github.event_name }}" --head "${{ github.sha }}"
+        run: >
+          python scripts/check_mobile_changes.py
+          --platform android
+          --event "${{ github.event_name }}"
+          --ref "${{ github.ref }}"
+          --base "${{ github.event.before }}"
+          --head "${{ github.sha }}"
 
   android-build:
     name: Build Android APK & AAB
@@ -87,7 +98,11 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew bundleRelease assembleRelease
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            ./gradlew bundleRelease assembleRelease
+          else
+            ./gradlew assembleRelease
+          fi
       - name: Build Debug APK (Fallback without keystore)
         if: steps.keystore.outputs.signed != 'true'
         working-directory: frontend/android
@@ -100,16 +115,17 @@ jobs:
         run: |
           mkdir -p release-assets
           shopt -s nullglob
+          SAFE_REF="${GITHUB_REF_NAME//\//-}"
           APK_RELEASE=(frontend/android/app/build/outputs/apk/release/*.apk)
           APK_DEBUG=(frontend/android/app/build/outputs/apk/debug/*.apk)
           AAB_RELEASE=(frontend/android/app/build/outputs/bundle/release/*.aab)
           if [ ${#APK_RELEASE[@]} -gt 0 ]; then
-            cp "${APK_RELEASE[0]}" "release-assets/StoveCockpit-${GITHUB_REF_NAME}.apk"
+            cp "${APK_RELEASE[0]}" "release-assets/StoveCockpit-${SAFE_REF}.apk"
           elif [ ${#APK_DEBUG[@]} -gt 0 ]; then
-            cp "${APK_DEBUG[0]}" "release-assets/StoveCockpit-${GITHUB_REF_NAME}-debug.apk"
+            cp "${APK_DEBUG[0]}" "release-assets/StoveCockpit-${SAFE_REF}-debug.apk"
           fi
           if [ ${#AAB_RELEASE[@]} -gt 0 ]; then
-            cp "${AAB_RELEASE[0]}" "release-assets/StoveCockpit-${GITHUB_REF_NAME}.aab"
+            cp "${AAB_RELEASE[0]}" "release-assets/StoveCockpit-${SAFE_REF}.aab"
           fi
           ls -lh release-assets/
       - name: Upload Android Artifacts
@@ -126,8 +142,9 @@ jobs:
             release-assets/*.apk
             release-assets/*.aab
           fail_on_unmatched_files: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
       - name: Publish to Google Play Internal Track (if configured)
-        if: startsWith(github.ref, 'refs/tags/v') && steps.keystore.outputs.signed == 'true' && steps.keystore.outputs.has_play_json == 'true'
+        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') && steps.keystore.outputs.signed == 'true' && steps.keystore.outputs.has_play_json == 'true'
         continue-on-error: true
         uses: r0adkll/upload-google-play@v1
         with:

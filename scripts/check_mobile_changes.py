@@ -119,6 +119,46 @@ def _resolve_base_tag(repo_root: Path, head_ref: str) -> str | None:
     return tag or None
 
 
+def _normalize_base_ref(base_ref: str | None) -> str | None:
+    cleaned = (base_ref or "").strip()
+    if not cleaned or not cleaned.strip("0"):
+        return None
+    return cleaned
+
+
+def _commit_exists(repo_root: Path, rev: str) -> bool:
+    proc = _run_git(repo_root, "cat-file", "-e", f"{rev}^{{commit}}")
+    return proc.returncode == 0
+
+
+def _select_base_ref(
+    repo_root: Path,
+    head_ref: str,
+    base_ref: str | None,
+    *,
+    is_branch_push: bool,
+) -> str | None:
+    norm_base = _normalize_base_ref(base_ref)
+    if is_branch_push:
+        if norm_base is None:
+            return None
+        if _commit_exists(repo_root, norm_base):
+            return norm_base
+        return _resolve_base_tag(repo_root, head_ref)
+    if norm_base and _commit_exists(repo_root, norm_base):
+        return norm_base
+    return _resolve_base_tag(repo_root, head_ref)
+
+
+def _collect_commit_messages(repo_root: Path, head_ref: str, resolved_base: str | None) -> str:
+    if resolved_base:
+        proc = _run_git(repo_root, "log", "--pretty=%B", f"{resolved_base}..{head_ref}")
+        if proc.returncode == 0 and proc.stdout:
+            return proc.stdout
+    msg_proc = _run_git(repo_root, "log", "-1", "--pretty=%B", head_ref)
+    return msg_proc.stdout if msg_proc.returncode == 0 else ""
+
+
 def evaluate_repo(
     *,
     repo_root: Path,
@@ -126,12 +166,13 @@ def evaluate_repo(
     event_name: str,
     head_ref: str,
     base_ref: str | None = None,
+    git_ref: str = "",
 ) -> tuple[bool, str]:
     """Évalue la nécessité du build mobile sur un dépôt Git réel."""
-    msg_proc = _run_git(repo_root, "log", "-1", "--pretty=%B", head_ref)
-    commit_message = msg_proc.stdout if msg_proc.returncode == 0 else ""
+    is_branch_push = event_name == "push" and git_ref.startswith("refs/heads/")
+    resolved_base = _select_base_ref(repo_root, head_ref, base_ref, is_branch_push=is_branch_push)
+    commit_message = _collect_commit_messages(repo_root, head_ref, resolved_base)
 
-    resolved_base = base_ref or _resolve_base_tag(repo_root, head_ref)
     if resolved_base:
         diff_proc = _run_git(repo_root, "diff", "--name-only", f"{resolved_base}..{head_ref}")
         if diff_proc.returncode != 0:
@@ -170,6 +211,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--event", default=os.environ.get("GITHUB_EVENT_NAME", "push"))
     parser.add_argument("--base", default=None)
     parser.add_argument("--head", default="HEAD")
+    parser.add_argument("--ref", default=os.environ.get("GITHUB_REF", ""))
     parser.add_argument("--root", type=Path, default=REPO_ROOT)
     parser.add_argument("--github-output", type=Path, default=None)
     args = parser.parse_args(argv)
@@ -180,6 +222,7 @@ def main(argv: list[str] | None = None) -> int:
         event_name=args.event,
         head_ref=args.head,
         base_ref=args.base,
+        git_ref=args.ref,
     )
     print(f"[{args.platform}] should_build={'true' if should_build else 'false'} — {reason}")
 

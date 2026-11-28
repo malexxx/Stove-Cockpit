@@ -22,7 +22,12 @@ jobs:
           python-version: "3.12"
       - name: Check iOS-relevant changes since previous tag
         id: check
-        run: python scripts/check_mobile_changes.py --platform ios --event "${{ github.event_name }}" --head "${{ github.sha }}"
+        run: >
+          python scripts/check_mobile_changes.py
+          --platform ios
+          --event "${{ github.event_name }}"
+          --ref "${{ github.ref }}"
+          --head "${{ github.sha }}"
 
   ios-unsigned:
     name: Build Unsigned .ipa on macOS
@@ -80,3 +85,4 @@ jobs:
         with:
           files: frontend/ios/App/StoveCockpit-unsigned.ipa
           fail_on_unmatched_files: false
+          prerelease: ${{ contains(github.ref_name, '-') }}

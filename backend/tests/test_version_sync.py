@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -62,6 +63,23 @@ class VersionSyncTests(unittest.TestCase):
             errors = sync_version.check_versions(tmp_root)
             self.assertEqual(len(errors), 1)
             self.assertIn("backend/server.py", errors[0])
+
+    def test_sync_and_check_crlf_line_endings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_root = Path(tmp)
+            for rel_path in VERSION_FILES:
+                src = REPO_ROOT / rel_path
+                dst = tmp_root / rel_path
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                lf_text = src.read_text(encoding="utf-8").replace("\r\n", "\n")
+                with dst.open("w", encoding="utf-8", newline="") as fh:
+                    fh.write(lf_text.replace("\n", "\r\n"))
+
+            modified = sync_version.sync_versions(tmp_root, "9.9.9")
+            self.assertEqual(len(modified), 10)
+            self.assertEqual(sync_version.check_versions(tmp_root), [])
+            dockerfile_bytes = (tmp_root / "backend/Dockerfile").read_bytes()
+            self.assertIn(b"\r\n", dockerfile_bytes)
 
 
 class MobileChangesDetectionTests(unittest.TestCase):
@@ -192,3 +210,98 @@ class MobileChangesDetectionTests(unittest.TestCase):
         )
         self.assertTrue(dispatch[0])
         self.assertTrue(marker[0])
+
+    @staticmethod
+    def _git(repo_root: Path, *args: str) -> str:
+        proc = subprocess.run(
+            ["git", *args],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=True,
+        )
+        return proc.stdout.strip()
+
+    def test_normalize_base_ref_treats_zero_sha_as_none(self) -> None:
+        self.assertIsNone(check_mobile_changes._normalize_base_ref("0" * 40))
+        self.assertIsNone(check_mobile_changes._normalize_base_ref("   "))
+        self.assertEqual(check_mobile_changes._normalize_base_ref(" abc123 "), "abc123")
+
+    def test_branch_push_initial_incremental_and_tag_eval(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            self._git(repo, "init")
+            self._git(repo, "config", "user.name", "Test")
+            self._git(repo, "config", "user.email", "test@example.com")
+
+            (repo / "backend").mkdir()
+            (repo / "frontend").mkdir()
+            (repo / "backend" / "app.py").write_text("v1\n", encoding="utf-8")
+            (repo / "frontend" / "app.js").write_text("v1\n", encoding="utf-8")
+            self._git(repo, "add", ".")
+            self._git(repo, "commit", "-m", "chore: base v0.1.0")
+            self._git(repo, "tag", "v0.1.0")
+            self._git(repo, "checkout", "-b", "next")
+
+            # 1er commit sur next (modification frontend)
+            (repo / "frontend" / "app.js").write_text("v2\n", encoding="utf-8")
+            self._git(repo, "add", "frontend/app.js")
+            self._git(repo, "commit", "-m", "feat: next ui")
+            sha_fe = self._git(repo, "rev-parse", "HEAD")
+
+            # Premier push d'une nouvelle branche (before = SHA nul) -> build initial requis
+            first_push = check_mobile_changes.evaluate_repo(
+                repo_root=repo,
+                platform="android",
+                event_name="push",
+                head_ref=sha_fe,
+                base_ref="0" * 40,
+                git_ref="refs/heads/next",
+            )
+            self.assertTrue(first_push[0])
+
+            # 2e commit sur next (backend uniquement) -> push incrémental ne doit pas rebuilder l'APK
+            (repo / "backend" / "app.py").write_text("v2\n", encoding="utf-8")
+            self._git(repo, "add", "backend/app.py")
+            self._git(repo, "commit", "-m", "fix: backend only")
+            sha_be = self._git(repo, "rev-parse", "HEAD")
+
+            inc_be = check_mobile_changes.evaluate_repo(
+                repo_root=repo,
+                platform="android",
+                event_name="push",
+                head_ref=sha_be,
+                base_ref=sha_fe,
+                git_ref="refs/heads/next",
+            )
+            self.assertFalse(inc_be[0])
+
+            # 3e commit sur next (frontend modifié) -> push incrémental doit rebuilder l'APK
+            (repo / "frontend" / "app.js").write_text("v3\n", encoding="utf-8")
+            self._git(repo, "add", "frontend/app.js")
+            self._git(repo, "commit", "-m", "feat: ui v3")
+            sha_fe2 = self._git(repo, "rev-parse", "HEAD")
+
+            inc_fe = check_mobile_changes.evaluate_repo(
+                repo_root=repo,
+                platform="android",
+                event_name="push",
+                head_ref=sha_fe2,
+                base_ref=sha_be,
+                git_ref="refs/heads/next",
+            )
+            self.assertTrue(inc_fe[0])
+
+            # Tag de pré-version -> compare depuis le tag précédent v0.1.0
+            self._git(repo, "tag", "v0.2.0-beta.1")
+            tag_eval = check_mobile_changes.evaluate_repo(
+                repo_root=repo,
+                platform="android",
+                event_name="push",
+                head_ref=sha_fe2,
+                base_ref="0" * 40,
+                git_ref="refs/tags/v0.2.0-beta.1",
+            )
+            self.assertTrue(tag_eval[0])
+            self.assertIn("v0.1.0", tag_eval[1])
