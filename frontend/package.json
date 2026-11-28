@@ -1,6 +1,6 @@
 {
   "name": "stove-cockpit-frontend",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Stove Cockpit — Application universelle Micronova Agua IOT (Mode Autonome + Option Mode +)",
