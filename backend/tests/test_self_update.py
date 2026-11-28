@@ -2,6 +2,7 @@
 import asyncio
 from contextlib import asynccontextmanager
 import io
+import json
 import os
 import tarfile
 import tempfile
@@ -476,10 +477,14 @@ class TestSelfUpdateSystem(BugBountyTestCase):
     def test_docker_env_version_vars_and_stale_env_guard(self):
         from services.update_service import _APP_VERSION_RE
 
+        repo_root = os.path.dirname(config.BASE_DIR)
+        with open(os.path.join(repo_root, "VERSION"), encoding="utf-8") as fh:
+            expected_version = fh.read().strip()
+
         with open(os.path.join(config.BASE_DIR, "Dockerfile"), encoding="utf-8") as fh:
             df = fh.read()
-        self.assertIn("ARG APP_VERSION=0.0.91", df)
-        self.assertIn("ARG DOCKER_VERSION=v0.0.91", df)
+        self.assertIn(f"ARG APP_VERSION={expected_version}", df)
+        self.assertIn(f"ARG DOCKER_VERSION=v{expected_version}", df)
         self.assertIn("APP_VERSION=${APP_VERSION}", df)
         self.assertIn("DOCKER_VERSION=${DOCKER_VERSION}", df)
 
@@ -487,7 +492,7 @@ class TestSelfUpdateSystem(BugBountyTestCase):
             cfg_txt = fh.read()
         m_ver = _APP_VERSION_RE.search(cfg_txt)
         self.assertIsNotNone(m_ver)
-        self.assertEqual(m_ver.group(1), "0.0.91")
+        self.assertEqual(m_ver.group(1), expected_version)
 
         # Garde-fou anti-variable figée (ex: conteneur mis à jour ayant conservé APP_VERSION=2.2.0)
         with patch.dict(os.environ, {"APP_VERSION": "2.2.0", "DOCKER_VERSION": "2.2.0"}, clear=False):
@@ -686,3 +691,156 @@ class TestSelfUpdateSystem(BugBountyTestCase):
             info["frontend_dist_url"],
             "https://github.com/malexxx/Stove-Cockpit/releases/download/v0.0.10/frontend-dist.tar.gz",
         )
+
+    def test_resolve_boot_target_purges_same_version_when_same_commit_or_missing_frontend(self):
+        with tempfile.TemporaryDirectory() as data_dir, tempfile.TemporaryDirectory() as img_dir:
+            os.makedirs(os.path.join(img_dir, "frontend_dist"), exist_ok=True)
+            with open(os.path.join(img_dir, "frontend_dist", "index.html"), "w", encoding="utf-8") as fh:
+                fh.write("<html>img</html>")
+
+            rel_id = "v0.0.91-1111111"
+            rel_dir = os.path.join(data_dir, "updates", "releases", rel_id)
+            os.makedirs(rel_dir, exist_ok=True)
+            for fn in ("server.py", "main.py"):
+                with open(os.path.join(rel_dir, fn), "w", encoding="utf-8") as fh:
+                    fh.write("# stub\n")
+
+            rel_payload = {
+                "id": rel_id,
+                "app_version": "0.0.91",
+                "display_version": "v0.0.91+1111111",
+                "sha": "1111111" + "0" * 33,
+                "pending_verify": False,
+            }
+
+            # 1. Version égale mais override sans frontend_dist alors que l'image en a un -> purge
+            write_update_state(data_dir, {"active_release": dict(rel_payload)})
+            t1 = resolve_boot_target(data_dir, img_dir, "0.0.91", "2222222" + "0" * 33)
+            self.assertFalse(t1["is_override"])
+            self.assertEqual(t1["target_dir"], img_dir)
+            self.assertEqual(read_update_state(data_dir)["last_rollback"]["reason"], "docker_image_frontend_complete")
+
+            # 2. Override avec son propre frontend_dist et un commit différent -> conservé
+            os.makedirs(os.path.join(rel_dir, "frontend_dist"), exist_ok=True)
+            with open(os.path.join(rel_dir, "frontend_dist", "index.html"), "w", encoding="utf-8") as fh:
+                fh.write("<html>rel</html>")
+            write_update_state(data_dir, {"active_release": dict(rel_payload)})
+            t2 = resolve_boot_target(data_dir, img_dir, "0.0.91", "2222222" + "0" * 33)
+            self.assertTrue(t2["is_override"])
+            self.assertEqual(os.path.realpath(t2["target_dir"]), os.path.realpath(rel_dir))
+
+            # 3. Version égale et même commit que l'image -> purge
+            t3 = resolve_boot_target(data_dir, img_dir, "0.0.91", "1111111" + "0" * 33)
+            self.assertFalse(t3["is_override"])
+            self.assertEqual(t3["target_dir"], img_dir)
+            self.assertEqual(read_update_state(data_dir)["last_rollback"]["reason"], "docker_image_same_commit")
+
+    def test_frontend_mismatch_detection_and_overlay_staging(self):
+        from services.update_service import (
+            _compute_update_available,
+            _inspect_served_frontend,
+            _stage_frontend_dist,
+            get_update_status,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = os.path.join(tmp, "data")
+            fe_dir = os.path.join(tmp, "fe_dist")
+            os.makedirs(fe_dir, exist_ok=True)
+            with open(os.path.join(fe_dir, "index.html"), "w", encoding="utf-8") as fh:
+                fh.write("<html></html>")
+            with open(os.path.join(fe_dir, "manifest.json"), "w", encoding="utf-8") as fh:
+                json.dump({"version": "0.0.6"}, fh)
+
+            rel_id = "v0.0.91-aaaaaaa"
+            rel_dir = os.path.join(data_dir, "updates", "releases", rel_id)
+            os.makedirs(rel_dir, exist_ok=True)
+            for fn in ("server.py", "main.py"):
+                with open(os.path.join(rel_dir, fn), "w", encoding="utf-8") as fh:
+                    fh.write("# stub\n")
+            write_update_state(data_dir, {"active_release": {"id": rel_id, "app_version": "0.0.91", "sha": "a" * 40}})
+
+            with (
+                patch.object(config, "FRONTEND_DIST_DIR", fe_dir),
+                patch.object(config, "APP_VERSION", "0.0.91"),
+            ):
+                fe_info = _inspect_served_frontend(data_dir, read_update_state(data_dir))
+                self.assertTrue(fe_info["frontend_mismatch"])
+                self.assertFalse(fe_info["frontend_synced"])
+                self.assertEqual(fe_info["frontend_version"], "0.0.6")
+
+                status = get_update_status(data_dir=data_dir)
+                self.assertTrue(status["frontend_mismatch"])
+                self.assertEqual(status["frontend_version"], "0.0.6")
+
+                avail, note = _compute_update_available(
+                    "main",
+                    "a" * 40,
+                    "0.0.91",
+                    "0.0.91",
+                    "a" * 40,
+                    read_update_state(data_dir),
+                    supervisor_active=True,
+                    frontend_mismatch=True,
+                )
+                self.assertTrue(avail)
+                self.assertIn("obsolète", note)
+
+            # Overlay de sources main par-dessus frontend-dist.tar.gz sans erreur copytree sur soi-même
+            stage_dir = os.path.join(tmp, "stage")
+            os.makedirs(os.path.join(stage_dir, "frontend", "partials"), exist_ok=True)
+            os.makedirs(os.path.join(stage_dir, "frontend", "public", "js", "core"), exist_ok=True)
+            with open(os.path.join(stage_dir, "frontend", "partials", "hdr.html"), "w", encoding="utf-8") as fh:
+                fh.write("<header>main-header</header>")
+            with open(os.path.join(stage_dir, "frontend", "public", "js", "core", "ui_core.js"), "w", encoding="utf-8") as fh:
+                fh.write("// main ui_core")
+            with open(os.path.join(stage_dir, "frontend", "index.html"), "w", encoding="utf-8") as fh:
+                fh.write('<head><script type="module" src="/src/main.js"></script></head><body><!-- @include partials/hdr.html --></body>')
+
+            fe_tar = os.path.join(tmp, "fe.tar.gz")
+            with tarfile.open(fe_tar, "w:gz") as tf:
+                for arc_name, content in {
+                    "frontend_dist/index.html": '<html><script type="module" crossorigin src="./assets/index-REL.js"></script></html>',
+                    "frontend_dist/assets/index-REL.js": "console.log('rel');",
+                    "frontend_dist/css/tailwind.generated.css": ".bg-sky-950\\/65{color:#fff}",
+                }.items():
+                    raw = content.encode("utf-8")
+                    ti = tarfile.TarInfo(arc_name)
+                    ti.size = len(raw)
+                    tf.addfile(ti, io.BytesIO(raw))
+
+            ok = _stage_frontend_dist(stage_dir, image_dir=tmp, frontend_tar_path=fe_tar, overlay_source=True)
+            self.assertTrue(ok)
+            with open(os.path.join(stage_dir, "frontend_dist", "index.html"), encoding="utf-8") as fh:
+                html_out = fh.read()
+            self.assertIn("<header>main-header</header>", html_out)
+            self.assertIn("./assets/index-REL.js", html_out)
+            self.assertTrue(os.path.isfile(os.path.join(stage_dir, "frontend_dist", "css", "tailwind.generated.css")))
+
+    def test_render_spa_html_injects_asset_cache_bust_preserving_vite_hashed_assets(self):
+        from routers import dashboard as dashboard_mod
+
+        with tempfile.TemporaryDirectory() as fe_dir:
+            sample_html = (
+                '<html><head>'
+                '<link rel="stylesheet" href="./css/tailwind.generated.css" />'
+                '<link rel="stylesheet" href="/css/styles.css" />'
+                '<script type="module" crossorigin src="./assets/index-DzJVUf1h.js"></script>'
+                '<script defer src="/js/core/ui_core.js"></script>'
+                '</head></html>'
+            )
+            with open(os.path.join(fe_dir, "index.html"), "w", encoding="utf-8") as fh:
+                fh.write(sample_html)
+
+            with (
+                patch.object(dashboard_mod, "FRONTEND_DIST_DIR", fe_dir),
+                patch.object(dashboard_mod, "STATIC_DIR", fe_dir),
+                patch.dict(os.environ, {"NOBIS_ASSET_BUST": "v3.0.1-abcdef1"}, clear=False),
+            ):
+                rendered = dashboard_mod.render_spa_html()
+
+            self.assertIn("./css/tailwind.generated.css?v=v3.0.1-abcdef1", rendered)
+            self.assertIn("/css/styles.css?v=v3.0.1-abcdef1", rendered)
+            self.assertIn("/js/core/ui_core.js?v=v3.0.1-abcdef1", rendered)
+            self.assertIn("./assets/index-DzJVUf1h.js", rendered)
+            self.assertNotIn("./assets/index-DzJVUf1h.js?v=", rendered)

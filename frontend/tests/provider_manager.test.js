@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ProviderManager } from "../src/providers/manager.js";
+import { FRONTEND_VERSION, FRONTEND_VERSION_TAG } from "../src/version.js";
 import { decryptCredEnvelope, encryptCredEnvelope } from "../src/security/cred_envelope.js";
 
 describe("ProviderManager", () => {
@@ -74,18 +75,45 @@ describe("ProviderManager", () => {
     });
 
     await pm.resolveActiveMode();
-    expect(pm.getFrontendVersion()).toBe("v0.0.91");
+    expect(pm.getFrontendVersion()).toBe(FRONTEND_VERSION_TAG);
     expect(pm.getBackendVersion()).toBe("v2.9.0");
     expect(pm.getAppVersion()).toBe("v2.9.0");
+    expect(pm.getVersionInfo()).toEqual({
+      frontend: FRONTEND_VERSION_TAG,
+      backend: "v2.9.0",
+      differs: true,
+      unified: "v2.9.0",
+      display: `App ${FRONTEND_VERSION_TAG} · Serveur v2.9.0`,
+    });
 
     const res = await pm.activateSilence(2);
     expect(res.silence_mode.active).toBe(true);
     expect(reqSpy).toHaveBeenCalledWith("/api/silence/activate", expect.objectContaining({ method: "POST" }));
 
+    pm.container.pingHealth.mockResolvedValueOnce({
+      ok: true,
+      data: { status: "healthy", version: FRONTEND_VERSION, backend_version: FRONTEND_VERSION, docker_version: FRONTEND_VERSION_TAG },
+    });
+    await pm.resolveActiveMode();
+    expect(pm.getVersionInfo()).toEqual({
+      frontend: FRONTEND_VERSION_TAG,
+      backend: FRONTEND_VERSION_TAG,
+      differs: false,
+      unified: FRONTEND_VERSION_TAG,
+      display: FRONTEND_VERSION_TAG,
+    });
+
     pm.prefs.app_mode = "demo";
     await pm.resolveActiveMode();
     expect(pm.getBackendVersion()).toBeNull();
-    expect(pm.getAppVersion()).toBe("v0.0.91");
+    expect(pm.getAppVersion()).toBe(FRONTEND_VERSION_TAG);
+    expect(pm.getVersionInfo()).toEqual({
+      frontend: FRONTEND_VERSION_TAG,
+      backend: null,
+      differs: false,
+      unified: FRONTEND_VERSION_TAG,
+      display: FRONTEND_VERSION_TAG,
+    });
   });
 
   it("synchronise automatiquement Cloud & Météo de manière bidirectionnelle (téléphone <-> conteneur)", async () => {

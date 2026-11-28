@@ -212,7 +212,7 @@ function getFrontendVersionLabel() {
     window.stoveProvider?.getFrontendVersion?.() ||
     window.STOVE_FRONTEND_VERSION ||
     window.StoveCore?.frontendVersionTag ||
-    "v0.0.9"
+    "v--"
   );
 }
 
@@ -225,18 +225,53 @@ function getBackendVersionLabel(rawBackendVer = null) {
   return _formatVerTag(raw);
 }
 
-function getUnifiedVersionLabel(rawBackendVer = null) {
+function _versionsDiffer(verA, verB) {
+  if (typeof window.StoveCore?.versionsDiffer === "function") {
+    return Boolean(window.StoveCore.versionsDiffer(verA, verB));
+  }
+  const norm = (v) => String(v || "").trim().replace(/^v/i, "");
+  const a = norm(verA);
+  const b = norm(verB);
+  return Boolean(a && b && a !== b);
+}
+
+function getVersionDisplayState(rawBackendVer = null) {
+  const frontVer = getFrontendVersionLabel();
   const backVer = getBackendVersionLabel(rawBackendVer);
-  return backVer || getFrontendVersionLabel();
+  const differs = Boolean(backVer && frontVer && frontVer !== "v--" && _versionsDiffer(frontVer, backVer));
+  const unified = backVer || frontVer;
+  const label = differs ? `App ${frontVer} · Serveur ${backVer}` : unified;
+  const title = differs
+    ? `Versions distinctes — Application ${frontVer} / Serveur Docker ${backVer}`
+    : `Version Stove Cockpit (${unified})`;
+  return { frontVer, backVer, differs, unified, label, title };
+}
+
+function getUnifiedVersionLabel(rawBackendVer = null) {
+  return getVersionDisplayState(rawBackendVer).label;
 }
 
 function syncVersionBadges(rawBackendVer = null) {
-  const appVer = getUnifiedVersionLabel(rawBackendVer);
+  const state = getVersionDisplayState(rawBackendVer);
 
   const hdrVer = document.getElementById("hdr-app-version-badge");
-  if (hdrVer) hdrVer.textContent = appVer;
+  if (hdrVer) {
+    hdrVer.textContent = state.label;
+    hdrVer.title = state.title;
+    hdrVer.classList.toggle("bg-amber-950/80", state.differs);
+    hdrVer.classList.toggle("text-amber-300", state.differs);
+    hdrVer.classList.toggle("border-amber-600/70", state.differs);
+    hdrVer.classList.toggle("bg-sky-950/80", !state.differs);
+    hdrVer.classList.toggle("text-sky-300", !state.differs);
+    hdrVer.classList.toggle("border-sky-700/60", !state.differs);
+  }
   const cfgVer = document.getElementById("cfg-app-version");
-  if (cfgVer) cfgVer.textContent = appVer;
+  if (cfgVer) {
+    cfgVer.textContent = state.label;
+    cfgVer.title = state.title;
+    cfgVer.classList.toggle("text-amber-300", state.differs);
+    cfgVer.classList.toggle("text-sky-400", !state.differs);
+  }
 }
 
 // Met à jour la couleur du rectangle global et la chaîne directionnelle dans la pilule d'état

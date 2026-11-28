@@ -163,11 +163,25 @@ def resolve_boot_target(
         return {"target_dir": image_dir, "is_override": False, "release": None}
 
     rel_version = str(active.get("app_version") or "0.0.0")
-    if image_version and compare_versions(image_version, rel_version) > 0:
+    cmp = compare_versions(image_version, rel_version) if image_version else -1
+    rel_sha = str(active.get("sha") or "").strip().lower()
+    img_sha = str(image_commit or "").strip().lower()
+    rel_has_fe = os.path.isfile(os.path.join(target_dir, "frontend_dist", "index.html"))
+    img_has_fe = os.path.isfile(os.path.join(image_dir, "frontend_dist", "index.html"))
+
+    purge_reason = ""
+    if cmp > 0:
+        purge_reason = "docker_image_newer"
+    elif cmp == 0 and img_sha and rel_sha and img_sha == rel_sha:
+        purge_reason = "docker_image_same_commit"
+    elif cmp == 0 and not rel_has_fe and img_has_fe:
+        purge_reason = "docker_image_frontend_complete"
+
+    if purge_reason:
         state["previous_release"] = None
         state["active_release"] = None
         state["last_rollback"] = {
-            "reason": "docker_image_newer",
+            "reason": purge_reason,
             "failed_release_id": rel_id,
             "image_version": image_version,
             "image_commit": image_commit,

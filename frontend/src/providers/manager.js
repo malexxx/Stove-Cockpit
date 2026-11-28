@@ -9,7 +9,7 @@ import { AguaDirectProvider, getAllBrands, getBrandPreset } from "./agua_direct.
 import { ContainerApiClient } from "./container_api.js";
 import { DemoProvider } from "./demo_provider.js";
 import { WeatherDirectClient } from "./weather_direct.js";
-import { FRONTEND_VERSION, FRONTEND_VERSION_TAG, formatVersionTag } from "../version.js";
+import { FRONTEND_VERSION, FRONTEND_VERSION_TAG, formatVersionTag, versionsDiffer } from "../version.js";
 import { SYNCABLE_CLOUD_KEYS, decryptCredEnvelope, encryptCredEnvelope } from "../security/cred_envelope.js";
 
 export class ProviderManager {
@@ -86,6 +86,20 @@ export class ProviderManager {
 
   getAppVersion() {
     return this.getBackendVersion() || this.getFrontendVersion();
+  }
+
+  getVersionInfo() {
+    const frontend = this.getFrontendVersion();
+    const backend = this.getBackendVersion();
+    const differs = Boolean(backend && versionsDiffer(frontend, backend));
+    const unified = backend || frontend;
+    return {
+      frontend,
+      backend,
+      differs,
+      unified,
+      display: differs ? `App ${frontend} · Serveur ${backend}` : unified,
+    };
   }
 
   _recordBackendVersion(payload) {

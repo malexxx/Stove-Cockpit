@@ -31,7 +31,7 @@ _MOCK_API_RESPONSES = {
         "comm_status": {"connected": true, "comm_mode": "simulation"}
     }''',
     "/api/silence/status": '{"active": false}',
-    "/api/dashboard": '{"series": [], "latest": {"status_code": 5}}',
+    "/api/dashboard": '{"series": [], "latest": {"status_code": 5, "pellet_hopper_pct": 82.0}}',
 }
 
 
@@ -434,34 +434,72 @@ def test_ui_silence_container_only(page: Page):
 
 
 def test_ui_unified_app_version(browser_instance):
-    """Vérifie l'affichage d'une version unifiée unique dans l'en-tête et État Système."""
-    context = browser_instance.new_context(viewport={"width": 1280, "height": 800})
-    page = context.new_page()
-    _attach_app_routes(page, backend_version="9.8.7")
-    page.goto(f"{APP_ORIGIN}/", wait_until="load")
-    page.wait_for_function("() => window.stoveProvider && window.stoveProvider.servedByContainer === true")
+    """Vérifie l'affichage adaptatif de la version (alignée vs divergente) dans l'en-tête et État Système."""
+    version_file = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "VERSION"))
+    with open(version_file, encoding="utf-8") as fh:
+        current_ver = fh.read().strip()
 
-    res = page.evaluate("""() => {
-        switchTab("tab-installer");
-        return {
-            hdrVer: document.getElementById("hdr-app-version-badge").textContent.trim(),
-            cfgVer: document.getElementById("cfg-app-version").textContent.trim(),
-            legacyFront: document.getElementById("hdr-frontend-version-badge"),
-            legacyBack: document.getElementById("hdr-docker-version-badge"),
-            legacyDiff: document.getElementById("hdr-version-diff-badge"),
-            legacyCfgFront: document.getElementById("cfg-frontend-version"),
-            legacyCfgBack: document.getElementById("cfg-docker-version"),
-        };
-    }""")
+    def _read_version_dom(page):
+        return page.evaluate("""() => {
+            switchTab("tab-installer");
+            const hdrEl = document.getElementById("hdr-app-version-badge");
+            const cfgEl = document.getElementById("cfg-app-version");
+            return {
+                hdrVer: hdrEl.textContent.trim(),
+                hdrTitle: hdrEl.title,
+                hdrClasses: Array.from(hdrEl.classList),
+                cfgVer: cfgEl.textContent.trim(),
+                cfgTitle: cfgEl.title,
+                cfgClasses: Array.from(cfgEl.classList),
+                legacyFront: document.getElementById("hdr-frontend-version-badge"),
+                legacyBack: document.getElementById("hdr-docker-version-badge"),
+                legacyDiff: document.getElementById("hdr-version-diff-badge"),
+                legacyCfgFront: document.getElementById("cfg-frontend-version"),
+                legacyCfgBack: document.getElementById("cfg-docker-version"),
+            };
+        }""")
 
-    assert res["hdrVer"] == "v9.8.7"
-    assert res["cfgVer"] == "v9.8.7"
-    assert res["legacyFront"] is None
-    assert res["legacyBack"] is None
-    assert res["legacyDiff"] is None
-    assert res["legacyCfgFront"] is None
-    assert res["legacyCfgBack"] is None
-    context.close()
+    # 1. Versions alignées -> libellé unifié unique et style sky
+    ctx_aligned = browser_instance.new_context(viewport={"width": 1280, "height": 800})
+    page_aligned = ctx_aligned.new_page()
+    _attach_app_routes(page_aligned, backend_version=current_ver)
+    page_aligned.goto(f"{APP_ORIGIN}/", wait_until="load")
+    page_aligned.wait_for_function("() => window.stoveProvider && window.stoveProvider.servedByContainer === true")
+
+    res_aligned = _read_version_dom(page_aligned)
+    assert res_aligned["hdrVer"] == f"v{current_ver}"
+    assert res_aligned["cfgVer"] == f"v{current_ver}"
+    assert "bg-sky-950/80" in res_aligned["hdrClasses"]
+    assert "bg-amber-950/80" not in res_aligned["hdrClasses"]
+    assert res_aligned["legacyFront"] is None
+    assert res_aligned["legacyBack"] is None
+    assert res_aligned["legacyDiff"] is None
+    assert res_aligned["legacyCfgFront"] is None
+    assert res_aligned["legacyCfgBack"] is None
+    ctx_aligned.close()
+
+    # 2. Versions divergentes -> double libellé App / Serveur et mise en évidence ambre
+    ctx_diff = browser_instance.new_context(viewport={"width": 1280, "height": 800})
+    page_diff = ctx_diff.new_page()
+    _attach_app_routes(page_diff, backend_version="9.8.7")
+    page_diff.goto(f"{APP_ORIGIN}/", wait_until="load")
+    page_diff.wait_for_function("() => window.stoveProvider && window.stoveProvider.servedByContainer === true")
+
+    res_diff = _read_version_dom(page_diff)
+    expected_diff = f"App v{current_ver} · Serveur v9.8.7"
+    assert res_diff["hdrVer"] == expected_diff
+    assert res_diff["cfgVer"] == expected_diff
+    assert "bg-amber-950/80" in res_diff["hdrClasses"]
+    assert "bg-sky-950/80" not in res_diff["hdrClasses"]
+    assert "text-amber-300" in res_diff["cfgClasses"]
+    assert f"v{current_ver}" in res_diff["hdrTitle"]
+    assert "v9.8.7" in res_diff["hdrTitle"]
+    assert res_diff["legacyFront"] is None
+    assert res_diff["legacyBack"] is None
+    assert res_diff["legacyDiff"] is None
+    assert res_diff["legacyCfgFront"] is None
+    assert res_diff["legacyCfgBack"] is None
+    ctx_diff.close()
 
 
 def test_ui_cockpit_11_modes_settings_and_hydro_safety(browser_instance):

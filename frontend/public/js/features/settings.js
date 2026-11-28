@@ -313,7 +313,7 @@ function updateSettingsAccordionSummaries() {
 
   // 6. Système
   const rtcEl = document.getElementById("inst-clock-val");
-  const appVer = typeof getUnifiedVersionLabel === "function" ? getUnifiedVersionLabel() : "v0.0.9";
+  const appVer = typeof getUnifiedVersionLabel === "function" ? getUnifiedVersionLabel() : "v--";
   const rtc = rtcEl ? rtcEl.textContent.trim() : "--:--";
   const sumSys = document.getElementById("acc-sum-system");
   if (sumSys) {
@@ -752,6 +752,9 @@ function renderUpdateStatus(info) {
 
   const lastCheck = info.last_check || null;
   const hasUpdate = Boolean(lastCheck && lastCheck.update_available);
+  const servedByContainer = Boolean(window.stoveProvider?.isServedByContainer?.());
+  const clientVersionDiff = servedByContainer && typeof getVersionDisplayState === "function" && Boolean(getVersionDisplayState().differs);
+  const feMismatch = Boolean(info.frontend_mismatch || clientVersionDiff);
 
   if (badgeEl) {
     if (!info.self_update_supported) {
@@ -760,6 +763,9 @@ function renderUpdateStatus(info) {
     } else if (hasUpdate) {
       badgeEl.textContent = `⬆️ MAJ disponible (v${lastCheck.remote_version || "?"})`;
       badgeEl.className = "px-2 py-0.5 rounded-full text-[10px] font-semibold bg-teal-950/80 text-teal-300 border border-teal-600/70 shrink-0";
+    } else if (feMismatch) {
+      badgeEl.textContent = "⚠️ Interface désynchronisée";
+      badgeEl.className = "px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-950/80 text-amber-300 border border-amber-600/70 shrink-0";
     } else if (info.is_override && info.active_release) {
       badgeEl.textContent = `✅ Interne ${info.active_release.display_version || info.docker_version}`;
       badgeEl.className = "px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-950/80 text-emerald-300 border border-emerald-600/70 shrink-0";
@@ -781,16 +787,25 @@ function renderUpdateStatus(info) {
     }
     if (info.last_error) {
       parts.push(`⚠️ ${info.last_error}`);
-    } else if (info.last_rollback && info.last_rollback.reason === "docker_image_newer") {
+    } else if (info.last_rollback && ["docker_image_newer", "docker_image_same_commit", "docker_image_frontend_complete"].includes(info.last_rollback.reason)) {
       parts.push("ℹ️ Image Docker plus récente détectée au démarrage : l'image officielle a pris le relais.");
     } else if (info.active_release && info.active_release.matter_deps_changed) {
       parts.push("⚠️ Dépendances Node/Matter modifiées en amont : une MAJ d'image Docker est recommandée.");
+    }
+    if (feMismatch) {
+      const feVer = info.frontend_version || (typeof getFrontendVersionLabel === "function" ? getFrontendVersionLabel().replace(/^v/i, "") : "?") || "?";
+      parts.push(`⚠️ Frontend servi (v${feVer}) désynchronisé du backend (v${info.current_version}) : cliquez sur « Resynchroniser l'interface » ou recréez l'image Docker.`);
     }
     detailsEl.textContent = parts.join(" — ");
   }
 
   if (applyBtn) {
-    applyBtn.classList.toggle("hidden", !(hasUpdate && info.self_update_supported));
+    applyBtn.classList.toggle("hidden", !((hasUpdate || feMismatch) && info.self_update_supported));
+    const isResyncOnly = !hasUpdate && feMismatch;
+    applyBtn.dataset.forceApply = isResyncOnly ? "1" : "0";
+    applyBtn.innerHTML = isResyncOnly
+      ? "<span>🔄</span><span>Resynchroniser l'interface</span>"
+      : "<span>🚀</span><span>Installer la MAJ</span>";
   }
   if (rollbackBtn) {
     rollbackBtn.classList.toggle("hidden", !info.can_rollback);
@@ -858,15 +873,20 @@ async function checkInternalUpdate() {
 async function applyInternalUpdate() {
   const chanEl = document.getElementById("cfg-update-channel");
   const channel = chanEl ? chanEl.value : undefined;
+  const applyBtn = document.getElementById("btn-apply-internal-update");
+  const forceApply = Boolean(applyBtn && applyBtn.dataset.forceApply === "1");
   const prevReleaseId = (currentUpdateStatus && currentUpdateStatus.active_release && currentUpdateStatus.active_release.id) || "";
-  if (!confirm("Installer la mise à jour à l'intérieur du conteneur ? Une sauvegarde ZIP automatique sera créée et le serveur redémarrera quelques secondes sans perdre /app/data.")) {
+  const confirmMsg = forceApply
+    ? "Resynchroniser l'interface web avec le backend à l'intérieur du conteneur ? Une sauvegarde ZIP automatique sera créée et le serveur redémarrera quelques secondes sans perdre /app/data."
+    : "Installer la mise à jour à l'intérieur du conteneur ? Une sauvegarde ZIP automatique sera créée et le serveur redémarrera quelques secondes sans perdre /app/data.";
+  if (!confirm(confirmMsg)) {
     return;
   }
   try {
     showToast("🚀 Téléchargement et installation de la mise à jour en cours...");
     const res = await window.stoveProvider.container.request("/api/system/update/apply", {
       method: "POST",
-      body: { channel },
+      body: { channel, force: forceApply },
       timeoutMs: 60000,
     });
     const data = await res.json().catch(() => ({}));

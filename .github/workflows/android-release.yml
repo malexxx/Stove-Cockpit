@@ -6,8 +6,28 @@ on:
   workflow_dispatch:
 
 jobs:
+  detect-changes:
+    name: Detect Android / Frontend Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      should_build: ${{ steps.check.outputs.should_build }}
+      reason: ${{ steps.check.outputs.reason }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Check Android-relevant changes since previous tag
+        id: check
+        run: python scripts/check_mobile_changes.py --platform android --event "${{ github.event_name }}" --head "${{ github.sha }}"
+
   android-build:
     name: Build Android APK & AAB
+    needs: detect-changes
+    if: needs.detect-changes.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:

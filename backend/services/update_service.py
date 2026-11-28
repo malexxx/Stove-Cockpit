@@ -5,6 +5,7 @@ validation syntaxique, gestion des dépendances différentielles, sauvegarde pr�
 import asyncio
 from datetime import UTC, datetime
 import hashlib
+import json
 import os
 from pathlib import PurePosixPath
 import re
@@ -203,12 +204,46 @@ def _is_self_update_supported() -> tuple[bool, bool, bool]:
     return in_docker, supervisor_active, (supervisor_active or allow_local)
 
 
+def _inspect_served_frontend(data_dir: str, state: dict[str, Any]) -> dict[str, Any]:
+    """Inspecte la version du frontend servi et détecte un désalignement avec le backend."""
+    fe_dir = config.FRONTEND_DIST_DIR
+    frontend_version = ""
+    manifest_path = os.path.join(fe_dir, "manifest.json")
+    try:
+        with open(manifest_path, encoding="utf-8") as fh:
+            manifest_data = json.load(fh)
+        if isinstance(manifest_data, dict):
+            frontend_version = str(manifest_data.get("version") or "").strip()
+    except (OSError, ValueError, TypeError):
+        frontend_version = ""
+
+    active_rel = state.get("active_release") if isinstance(state.get("active_release"), dict) else {}
+    rel_id = str(active_rel.get("id") or os.environ.get("NOBIS_ACTIVE_RELEASE_ID", "")).strip()
+    has_active_override = bool(rel_id)
+    release_has_frontend = True
+    if has_active_override:
+        rel_dir = is_valid_release_dir(data_dir, rel_id)
+        release_has_frontend = bool(
+            rel_dir and os.path.isfile(os.path.join(rel_dir, "frontend_dist", "index.html"))
+        )
+
+    version_older = bool(frontend_version and compare_versions(frontend_version, config.APP_VERSION) < 0)
+    frontend_mismatch = (has_active_override and not release_has_frontend) or version_older
+    return {
+        "frontend_version": frontend_version,
+        "frontend_dir": fe_dir,
+        "frontend_synced": not frontend_mismatch,
+        "frontend_mismatch": frontend_mismatch,
+    }
+
+
 def get_update_status(data_dir: str | None = None) -> dict[str, Any]:
     """Retourne l'état complet des mises à jour internes pour l'API et l'interface Paramètres."""
     target_data, _ = _resolve_dirs(data_dir=data_dir)
     state = read_update_state(target_data)
     prefs = get_update_settings()
     in_docker, supervisor_active, supported = _is_self_update_supported()
+    fe_info = _inspect_served_frontend(target_data, state)
 
     active_rel_id = os.environ.get("NOBIS_ACTIVE_RELEASE_ID", "").strip()
     active_rel_sha = os.environ.get("NOBIS_ACTIVE_RELEASE_SHA", "").strip()
@@ -239,6 +274,9 @@ def get_update_status(data_dir: str | None = None) -> dict[str, Any]:
         "last_check": state.get("last_check"),
         "last_error": state.get("last_error"),
         "last_rollback": state.get("last_rollback"),
+        "frontend_version": fe_info["frontend_version"],
+        "frontend_synced": fe_info["frontend_synced"],
+        "frontend_mismatch": fe_info["frontend_mismatch"],
         "operation": dict(_operation_state),
     }
 
@@ -323,29 +361,51 @@ def _compute_update_available(
     state: dict[str, Any],
     *,
     supervisor_active: bool,
+    frontend_mismatch: bool = False,
 ) -> tuple[bool, str]:
     active_rel = state.get("active_release") if isinstance(state.get("active_release"), dict) else {}
     effective_commit = current_commit or str(active_rel.get("sha") or "")
 
+    available = False
+    note = ""
     if chan == "releases":
         if remote_ver and compare_versions(remote_ver, current_ver) > 0:
-            return True, ""
-        if effective_commit and remote_sha:
-            return (remote_sha != effective_commit), ""
-        return False, ""
+            available = True
+        elif effective_commit and remote_sha:
+            available = remote_sha != effective_commit
+    elif effective_commit and remote_sha:
+        if remote_sha != effective_commit and not (
+            remote_ver and compare_versions(remote_ver, current_ver) < 0 and not active_rel
+        ):
+            available = True
+    elif remote_ver and compare_versions(remote_ver, current_ver) > 0:
+        available = True
+    elif supervisor_active:
+        available = True
+        note = f"Commit image inconnu : installation recommandée pour suivre '{chan}' ({remote_sha[:7]})."
+    else:
+        note = "Version identique et commit image non renseigné."
 
-    if effective_commit and remote_sha:
-        if remote_sha == effective_commit:
-            return False, ""
-        if remote_ver and compare_versions(remote_ver, current_ver) < 0 and not active_rel:
-            return False, ""
-        return True, ""
+    if not available and frontend_mismatch:
+        return (
+            True,
+            "Le frontend servi par le conteneur est obsolète par rapport au backend : installation recommandée pour synchroniser l'interface.",
+        )
+    return available, note
 
-    if remote_ver and compare_versions(remote_ver, current_ver) > 0:
-        return True, ""
-    if supervisor_active:
-        return True, f"Commit image inconnu : installation recommandée pour suivre '{chan}' ({remote_sha[:7]})."
-    return False, "Version identique et commit image non renseigné."
+
+async def _fetch_latest_release_frontend_dist_url(repo: str) -> str:
+    """Récupère en best-effort l'URL de frontend-dist.tar.gz de la dernière release GitHub."""
+    try:
+        data = await _fetch_github_json(f"https://api.github.com/repos/{repo}/releases/latest", timeout=8.0)
+    except (UpdateUpstreamError, ValueError):
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    for asset in data.get("assets") or []:
+        if isinstance(asset, dict) and asset.get("name") == FRONTEND_DIST_ASSET_NAME:
+            return str(asset.get("browser_download_url") or "").strip()
+    return ""
 
 
 async def _fetch_latest_release_info(repo: str) -> dict[str, Any]:
@@ -389,12 +449,13 @@ async def _fetch_branch_commit_info(repo: str, branch: str) -> dict[str, Any]:
     first_line = raw_msg.splitlines()[0][:180] if raw_msg else sha[:7]
     committer = commit_obj.get("committer") or {}
     remote_ver = await _fetch_remote_app_version(repo, sha)
+    frontend_dist_url = await _fetch_latest_release_frontend_dist_url(repo)
     return {
         "remote_version": remote_ver or config.APP_VERSION,
         "remote_tag": branch,
         "remote_sha": sha,
         "tarball_url": f"https://api.github.com/repos/{repo}/tarball/{sha}",
-        "frontend_dist_url": "",
+        "frontend_dist_url": frontend_dist_url,
         "html_url": str(data.get("html_url") or ""),
         "published_at": str(committer.get("date") or ""),
         "commit_message": first_line,
@@ -420,6 +481,7 @@ async def check_for_updates(channel: str | None = None, data_dir: str | None = N
     )
 
     state = await asyncio.to_thread(read_update_state, target_data)
+    fe_info = await asyncio.to_thread(_inspect_served_frontend, target_data, state)
     _, supervisor_active, supported = _is_self_update_supported()
     current_commit = (
         os.environ.get("NOBIS_ACTIVE_RELEASE_SHA", "").strip()
@@ -433,6 +495,7 @@ async def check_for_updates(channel: str | None = None, data_dir: str | None = N
         current_commit,
         state,
         supervisor_active=supervisor_active,
+        frontend_mismatch=fe_info["frontend_mismatch"],
     )
 
     short_sha = remote["remote_sha"][:7] if remote["remote_sha"] else ""
@@ -463,6 +526,7 @@ async def check_for_updates(channel: str | None = None, data_dir: str | None = N
         "published_at": remote["published_at"],
         "commit_message": remote["commit_message"],
         "update_available": update_available,
+        "frontend_mismatch": fe_info["frontend_mismatch"],
         "self_update_supported": supported,
         "note": note,
         "message": msg,
@@ -774,30 +838,38 @@ def _inline_html_partials(html: str, frontend_src_dir: str) -> str:
     return _HTML_INCLUDE_RE.sub(_replace_include, html)
 
 
+def _resolve_base_frontend_dir(
+    image_dir: str | None = None,
+    base_fe_dir: str | None = None,
+) -> str | None:
+    candidates = [
+        base_fe_dir,
+        os.path.join(image_dir, "frontend_dist") if image_dir else "",
+        config.FRONTEND_DIST_DIR,
+    ]
+    for cand in candidates:
+        if cand and os.path.isfile(os.path.join(cand, "index.html")):
+            return cand
+    return None
+
+
 def _assemble_frontend_dist_fallback(
     stage_dir: str,
     frontend_src_dir: str,
     image_dir: str | None = None,
+    *,
+    base_fe_dir: str | None = None,
 ) -> bool:
-    """Assemble frontend_dist sans Node.js (HTML + partiels + JS/CSS statiques + bundle Vite de l'image)."""
+    """Assemble frontend_dist sans Node.js (HTML + partiels + JS/CSS statiques + bundle Vite de base)."""
     src_index = os.path.join(frontend_src_dir, "index.html")
     if not os.path.isfile(src_index):
         return False
 
-    image_fe_dir: str | None = None
-    candidates = []
-    if image_dir:
-        candidates.append(os.path.join(image_dir, "frontend_dist"))
-    candidates.append(config.FRONTEND_DIST_DIR)
-    for cand in candidates:
-        if cand and os.path.isfile(os.path.join(cand, "index.html")):
-            image_fe_dir = cand
-            break
-
+    image_fe_dir = _resolve_base_frontend_dir(image_dir=image_dir, base_fe_dir=base_fe_dir)
     dst_fe = os.path.join(stage_dir, "frontend_dist")
-    if image_fe_dir:
+    if image_fe_dir and os.path.realpath(image_fe_dir) != os.path.realpath(dst_fe):
         shutil.copytree(image_fe_dir, dst_fe, dirs_exist_ok=True)
-    else:
+    elif not image_fe_dir:
         os.makedirs(dst_fe, exist_ok=True)
 
     public_dir = os.path.join(frontend_src_dir, "public")
@@ -825,15 +897,25 @@ def _stage_frontend_dist(
     stage_dir: str,
     image_dir: str | None = None,
     frontend_tar_path: str | None = None,
+    *,
+    overlay_source: bool = False,
 ) -> bool:
     """Prépare <stage_dir>/frontend_dist depuis l'archive release ou par assemblage de repli."""
     dst_fe = os.path.join(stage_dir, "frontend_dist")
+    frontend_src_dir = os.path.join(stage_dir, "frontend")
 
     if frontend_tar_path and os.path.isfile(frontend_tar_path):
         if os.path.isdir(dst_fe):
             shutil.rmtree(dst_fe, ignore_errors=True)
         _extract_tarball_safely(frontend_tar_path, dst_fe)
         if os.path.isfile(os.path.join(dst_fe, "index.html")):
+            if overlay_source and os.path.isfile(os.path.join(frontend_src_dir, "index.html")):
+                return _assemble_frontend_dist_fallback(
+                    stage_dir,
+                    frontend_src_dir,
+                    image_dir=image_dir,
+                    base_fe_dir=dst_fe,
+                )
             return True
 
     prebuilt_dist = os.path.join(stage_dir, "frontend", "dist")
@@ -843,7 +925,6 @@ def _stage_frontend_dist(
         shutil.move(prebuilt_dist, dst_fe)
         return True
 
-    frontend_src_dir = os.path.join(stage_dir, "frontend")
     if os.path.isdir(frontend_src_dir):
         return _assemble_frontend_dist_fallback(stage_dir, frontend_src_dir, image_dir)
 
@@ -854,11 +935,18 @@ def _flatten_monorepo_stage_if_needed(
     stage_dir: str,
     image_dir: str | None = None,
     frontend_tar_path: str | None = None,
+    *,
+    overlay_source: bool = False,
 ) -> bool:
     """Aplatit la structure monorepo (backend/ + shared/ + frontend_dist) si nécessaire."""
     if os.path.isfile(os.path.join(stage_dir, "server.py")):
         if frontend_tar_path or os.path.isdir(os.path.join(stage_dir, "frontend")):
-            ok = _stage_frontend_dist(stage_dir, image_dir=image_dir, frontend_tar_path=frontend_tar_path)
+            ok = _stage_frontend_dist(
+                stage_dir,
+                image_dir=image_dir,
+                frontend_tar_path=frontend_tar_path,
+                overlay_source=overlay_source,
+            )
             shutil.rmtree(os.path.join(stage_dir, "frontend"), ignore_errors=True)
             return ok
         return os.path.isfile(os.path.join(stage_dir, "frontend_dist", "index.html"))
@@ -878,7 +966,12 @@ def _flatten_monorepo_stage_if_needed(
         shutil.move(src, dst)
     shutil.rmtree(backend_dir, ignore_errors=True)
 
-    frontend_updated = _stage_frontend_dist(stage_dir, image_dir=image_dir, frontend_tar_path=frontend_tar_path)
+    frontend_updated = _stage_frontend_dist(
+        stage_dir,
+        image_dir=image_dir,
+        frontend_tar_path=frontend_tar_path,
+        overlay_source=overlay_source,
+    )
     frontend_src_dir = os.path.join(stage_dir, "frontend")
     if os.path.isdir(frontend_src_dir):
         shutil.rmtree(frontend_src_dir, ignore_errors=True)
@@ -905,6 +998,7 @@ def _stage_and_promote_release(
             stage_dir,
             image_dir=image_dir,
             frontend_tar_path=frontend_tar_path,
+            overlay_source=(channel != "releases"),
         )
         meta = _validate_staged_release(stage_dir, image_dir)
         py_deps = _sync_python_dependencies_if_needed(stage_dir, image_dir)

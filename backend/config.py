@@ -84,6 +84,9 @@ def _resolve_frontend_dist_dir() -> str:
         os.path.join(BASE_DIR, "static"),
     ]
     for p in candidates:
+        if p and os.path.isfile(os.path.join(p, "index.html")):
+            return p
+    for p in candidates:
         if p and os.path.isdir(p):
             return p
     return os.path.join(REPO_ROOT, "frontend", "dist")
@@ -125,7 +128,7 @@ def _resolve_docker_version(app_version: str) -> str:
     return env_dv
 
 
-APP_VERSION: str = _resolve_app_version("0.0.91")
+APP_VERSION: str = _resolve_app_version("0.1.0")
 DOCKER_VERSION: str = _resolve_docker_version(APP_VERSION)
 
 SYSTEM_DB_PATH = os.path.join(DATA_DIR, "nobis_a10_system.db")

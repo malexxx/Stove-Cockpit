@@ -36,10 +36,24 @@ MAX_SSE_SUBSCRIBERS = 32
 MAX_SSE_PER_IP = 8
 _sse_subscribers_by_ip: dict[str, set[asyncio.Queue]] = {}
 _is_shutting_down = False
-_INCLUDE_RE = re.compile(r"<!--\s*@include\s+([a-zA-Z0-9_./-]+)\s*-->")
-_STATIC_VERSION_RE = re.compile(r'(/static/[a-zA-Z0-9_./-]+\.(?:css|js)\?v=)[^"\'\s>]+')
+_LOCAL_ASSET_ATTR_RE = re.compile(
+    r'((?:href|src)=["\'])(\.?/(?:static|css|js|vendor)/[a-zA-Z0-9_./-]+\.(?:css|js))(?:\?v=[^"\'\s>]+)?(["\'])'
+)
 _SW_CACHE_RE = re.compile(r"(const\s+CACHE_NAME\s*=\s*['\"][^'\"]+)(['\"])")
-_spa_html_cache: dict = {"sig": None, "html": ""}
+
+
+def _compute_asset_bust_token(index_file: str) -> str:
+    raw_env = os.environ.get("NOBIS_ASSET_BUST", "").strip()
+    if raw_env:
+        safe = re.sub(r"[^A-Za-z0-9._-]+", "-", raw_env).strip("-")
+        if safe:
+            return safe
+    try:
+        mtime = int(os.path.getmtime(index_file))
+        raw_token = f"{APP_VERSION}-{mtime}"
+    except OSError:
+        raw_token = APP_VERSION
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", raw_token).strip("-") or "0"
 
 
 def set_shutting_down(value: bool) -> None:
@@ -61,19 +75,24 @@ def notify_sse_shutdown() -> None:
 
 
 def render_spa_html() -> str:
-    """Charge le build statique Vite (FRONTEND_DIST_DIR/index.html) ou un repli minimal."""
+    """Charge le build statique Vite (FRONTEND_DIST_DIR/index.html) avec cache-busting des assets locaux."""
     for base_dir in (FRONTEND_DIST_DIR, STATIC_DIR):
         index_file = os.path.join(base_dir, "index.html")
         if os.path.isfile(index_file):
             with open(index_file, encoding="utf-8") as f:
-                return f.read()
+                raw_html = f.read()
+            token = _compute_asset_bust_token(index_file)
+            return _LOCAL_ASSET_ATTR_RE.sub(
+                lambda m, tok=token: f"{m.group(1)}{m.group(2)}?v={tok}{m.group(3)}",
+                raw_html,
+            )
     return "<h1>Stove Cockpit Server API Active</h1>"
 
 
 @router.get("/", response_class=HTMLResponse)
 @router.head("/", response_class=HTMLResponse, include_in_schema=False)
 async def serve_spa():
-    """Sert l'interface utilisateur web monopage (SPA) assemblée à partir de index.html et ses partiels."""
+    """Sert le build Vite statique de la SPA avec cache-busting automatique des assets locaux."""
     no_cache = {"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"}
     html = await asyncio.to_thread(render_spa_html)
     return HTMLResponse(content=html, headers=no_cache)
