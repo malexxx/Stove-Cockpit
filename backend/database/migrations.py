@@ -5,82 +5,22 @@ import os
 import sqlite3
 import uuid
 
-from config import DEFAULT_REGISTERS_CATALOG, TELEMETRY_COLUMNS
-from database.connection import get_sys_db
+from config import DEFAULT_REGISTERS_CATALOG
+from database.connection import get_sys_db, reset_db_caches
+from database.schema import (
+    apply_fresh_db_pragmas,
+    archive_legacy_sqlite_if_needed,
+    ensure_mode_schema_tables,
+    ensure_system_tables,
+)
 from database.secrets import encrypt_setting_value, migrate_plaintext_secrets
 
 logger = logging.getLogger("nobis.migrations")
 
 
 def _ensure_mode_tables(conn: sqlite3.Connection) -> None:
-    """Crée et migre les tables de télémétrie, catalogues et journaux pour un mode donné."""
-    cur = conn.cursor()
-    cols_sql = ", ".join([f"{k} {v}" for k, v in TELEMETRY_COLUMNS.items()])
-    cur.execute(f"CREATE TABLE IF NOT EXISTS telemetry ({cols_sql})")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_telemetry_epoch ON telemetry(epoch)")
-
-    cur.execute("PRAGMA table_info(telemetry)")
-    existing_cols = {row["name"] for row in cur.fetchall()}
-    for col_name, col_def in TELEMETRY_COLUMNS.items():
-        if col_name not in existing_cols:
-            cur.execute(f"ALTER TABLE telemetry ADD COLUMN {col_name} {col_def}")
-
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS registers_catalog (
-            reg_key TEXT PRIMARY KEY,
-            offset INTEGER NOT NULL,
-            mem_type TEXT NOT NULL,
-            label TEXT NOT NULL,
-            unit TEXT,
-            min_val REAL,
-            max_val REAL,
-            step REAL,
-            current_val REAL,
-            default_val REAL,
-            category TEXT,
-            updated_at TEXT
-        )
-    """)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS command_audit (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            timestamp TEXT NOT NULL,
-            reg_key TEXT NOT NULL,
-            offset INTEGER NOT NULL,
-            label TEXT NOT NULL,
-            old_value REAL,
-            new_value REAL,
-            comm_mode TEXT NOT NULL,
-            status TEXT NOT NULL,
-            details TEXT
-        )
-    """)
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_audit_timestamp ON command_audit(timestamp DESC)")
-
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS app_logs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            timestamp TEXT NOT NULL,
-            severity TEXT NOT NULL,
-            source TEXT NOT NULL,
-            message TEXT NOT NULL
-        )
-    """)
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_logs_severity_id ON app_logs(severity, id DESC)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_logs_id ON app_logs(id DESC)")
-
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS registers_snapshots (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            timestamp TEXT NOT NULL,
-            name TEXT NOT NULL,
-            comm_mode TEXT NOT NULL,
-            registers_json TEXT NOT NULL,
-            raw_buffer_json TEXT NOT NULL
-        )
-    """)
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_snapshots_id ON registers_snapshots(id DESC)")
-    conn.commit()
+    """Crée et migre les tables de télémétrie, agrégats, métier, catalogues et journaux."""
+    ensure_mode_schema_tables(conn)
 
 
 def _build_default_settings() -> dict[str, str]:
@@ -117,6 +57,10 @@ def _build_default_settings() -> dict[str, str]:
         "duct_right_name": "DX",
         "cockpit_ui_mode": "triarc",
         "container_api_token": "",
+        "mqtt_broker_host": "",
+        "mqtt_broker_port": "1883",
+        "mqtt_username": "",
+        "mqtt_password": "",
     }
 
 
@@ -153,13 +97,17 @@ def _collect_env_overrides(default_settings: dict[str, str], mode_db_paths: dict
         "AGUA_ID_PRODUCT": "agua_id_product",
         "HOPPER_CAPACITY_KG": "hopper_capacity_kg",
         "LOCAL_GATEWAY_URL": "local_gateway_url",
+        "MQTT_BROKER_HOST": "mqtt_broker_host",
+        "MQTT_BROKER_PORT": "mqtt_broker_port",
+        "MQTT_USERNAME": "mqtt_username",
+        "MQTT_PASSWORD": "mqtt_password",
     }
     env_overrides: dict[str, str] = {}
     for env_name, setting_key in env_settings_map.items():
         raw_val = os.environ.get(env_name)
         if raw_val is None or not raw_val.strip():
             continue
-        val = raw_val if setting_key == "agua_password" else raw_val.strip()
+        val = raw_val if setting_key in ("agua_password", "mqtt_password") else raw_val.strip()
         if setting_key == "comm_mode" and val not in mode_db_paths:
             continue
         env_overrides[setting_key] = val
@@ -168,6 +116,8 @@ def _collect_env_overrides(default_settings: dict[str, str], mode_db_paths: dict
 
 
 def _init_mode_database(db_file: str, now_iso: str) -> None:
+    if archive_legacy_sqlite_if_needed(db_file, is_system=False):
+        reset_db_caches()
     conn = sqlite3.connect(db_file, timeout=30.0, check_same_thread=False)
     try:
         conn.row_factory = sqlite3.Row
@@ -205,12 +155,17 @@ def _init_mode_database(db_file: str, now_iso: str) -> None:
 
 
 def init_all_databases() -> None:
-    """Initialise la base système et les bases de modes (création des tables et catalogues par défaut)."""
+    """Initialise la base système et les bases de modes (archivage legacy, WAL et tables Lot 1)."""
     import database as _db_pkg
 
     _db_pkg._DB_INITIALIZED = True
+    if archive_legacy_sqlite_if_needed(_db_pkg.SYSTEM_DB_PATH, is_system=True):
+        reset_db_caches()
+
     sconn = get_sys_db()
     try:
+        apply_fresh_db_pragmas(sconn)
+        ensure_system_tables(sconn)
         scur = sconn.cursor()
         default_settings = _build_default_settings()
         _merge_legacy_db_settings(_db_pkg.DATA_DIR, default_settings)

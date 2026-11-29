@@ -1,14 +1,21 @@
-"""Connexions SQLite multi-bases, cache settings, sessions contextmanager et requêtes télémétrie."""
+"""Connexions SQLite multi-bases, cache settings, agrégation 15m, rétention 3 étages et requêtes télémétrie."""
+from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
 import os
 import sqlite3
+import statistics
 import threading
 import time
 from typing import Any
 
 from config import DOCKER_VERSION
+from database.schema import (
+    apply_fresh_db_pragmas,
+    archive_legacy_sqlite_if_needed,
+    ensure_system_tables,
+)
 from database.secrets import decrypt_setting_value
 
 TELEMETRY_RANGE_DURATIONS: dict[str, int] = {
@@ -18,9 +25,11 @@ TELEMETRY_RANGE_DURATIONS: dict[str, int] = {
     "7j": 7 * 86400,
     "30j": 30 * 86400,
     "3M": 90 * 86400,
+    "1Y": 365 * 86400,
+    "2Y": 730 * 86400,
 }
 
-# Colonnes projetées pour les courbes et rubans du dashboard (exclut raw_buffer_json et ~50 colonnes inutilisées)
+# Colonnes projetées pour les courbes et rubans du dashboard (exclut raw_buffer_json)
 DASHBOARD_SERIES_COLUMNS: tuple[str, ...] = (
     "epoch",
     "timestamp",
@@ -48,8 +57,9 @@ DASHBOARD_SERIES_COLUMNS: tuple[str, ...] = (
     "trim_exhaust_pct",
     "pellet_hopper_pct",
     "pellet_rate_kgh",
+    "useful_power_w",
+    "sensor_glitch_mask",
     "glow_plug_on",
-    "auger_on_time_s",
     "fun_auto_set",
     "standby_enabled",
     "fun_pwf_set",
@@ -117,10 +127,13 @@ class _SystemDbConnection(sqlite3.Connection):
 
 
 def get_sys_db() -> sqlite3.Connection:
-    """Ouvre une connexion SQLite vers la base système globale (WAL, synchronous=NORMAL, permissions 0600)."""
+    """Ouvre une connexion SQLite vers la base système globale (auto_vacuum INCREMENTAL, WAL, permissions 0600)."""
     import database as _db_pkg
 
     db_path = _db_pkg.SYSTEM_DB_PATH
+    needs_init = db_path not in _wal_initialized_paths or not os.path.isfile(db_path)
+    if needs_init:
+        archive_legacy_sqlite_if_needed(db_path, is_system=True)
     conn = sqlite3.connect(
         db_path,
         timeout=30.0,
@@ -128,11 +141,12 @@ def get_sys_db() -> sqlite3.Connection:
         factory=_SystemDbConnection,
     )
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA synchronous=NORMAL;")
-    if db_path not in _wal_initialized_paths or not os.path.isfile(db_path):
-        conn.execute("PRAGMA journal_mode=WAL;")
-        conn.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    if needs_init:
+        apply_fresh_db_pragmas(conn)
+        ensure_system_tables(conn)
         _wal_initialized_paths.add(db_path)
+    else:
+        conn.execute("PRAGMA synchronous=NORMAL;")
     if db_path not in _secured_sys_db_paths and os.name != "nt":
         try:
             os.chmod(db_path, 0o600)
@@ -181,12 +195,11 @@ def get_settings_dict() -> dict[str, str]:
 
 
 def get_public_settings_dict() -> dict[str, str]:
-    """Retourne les paramètres système en masquant les données sensibles (mot de passe Agua Cloud, jeton API)."""
+    """Retourne les paramètres système en masquant les données sensibles (mots de passe, jeton API)."""
     s = get_settings_dict()
-    if "agua_password" in s:
-        s["agua_password"] = "********" if s["agua_password"] else ""
-    if "container_api_token" in s:
-        s["container_api_token"] = "********" if s["container_api_token"] else ""
+    for secret_key in ("agua_password", "container_api_token", "mqtt_password"):
+        if secret_key in s:
+            s[secret_key] = "********" if s[secret_key] else ""
     s["docker_version"] = DOCKER_VERSION
     return s
 
@@ -211,12 +224,14 @@ def get_db(mode: str | None = None) -> sqlite3.Connection:
         _db_pkg.init_all_databases()
     target_mode = mode if (mode and mode in _db_pkg.MODE_DB_PATHS) else get_active_mode()
     db_file = _db_pkg.MODE_DB_PATHS.get(target_mode, _db_pkg.MODE_DB_PATHS["simulation"])
+    needs_wal = db_file not in _wal_initialized_paths or not os.path.isfile(db_file)
     conn = sqlite3.connect(db_file, timeout=30.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA synchronous=NORMAL;")
-    if db_file not in _wal_initialized_paths or not os.path.isfile(db_file):
-        conn.execute("PRAGMA journal_mode=WAL;")
+    if needs_wal:
+        apply_fresh_db_pragmas(conn)
         _wal_initialized_paths.add(db_file)
+    else:
+        conn.execute("PRAGMA synchronous=NORMAL;")
     return conn
 
 
@@ -265,7 +280,7 @@ def query_telemetry_range(
     range_key: str = "24h",
     order: str = "ASC",
 ) -> list[sqlite3.Row]:
-    """Interroge les séries complètes de télémétrie sur la fenêtre demandée avec filtrage Agua Cloud unifié."""
+    """Interroge les séries complètes de télémétrie (conserve les lignes blanchies raw_buffer_json IS NULL > 30j)."""
     now_epoch = int(time.time())
     min_epoch = now_epoch - TELEMETRY_RANGE_DURATIONS.get(range_key, 86400)
     order_sql = "DESC" if str(order).upper() == "DESC" else "ASC"
@@ -274,7 +289,7 @@ def query_telemetry_range(
             f"""
             SELECT * FROM telemetry
             WHERE epoch >= ?
-              AND NOT (status_code != -1 AND (raw_buffer_json = '{{}}' OR raw_buffer_json IS NULL))
+              AND (status_code = -1 OR raw_buffer_json IS NULL OR raw_buffer_json != '{{}}')
             ORDER BY epoch {order_sql}
             """,
             (min_epoch,),
@@ -291,7 +306,7 @@ def query_dashboard_series_range(
     range_key: str = "24h",
     order: str = "ASC",
 ) -> list[sqlite3.Row]:
-    """Projette uniquement les colonnes graphiques/rubans du dashboard (exclut raw_buffer_json)."""
+    """Projette uniquement les colonnes graphiques/rubans du dashboard (conserve les lignes blanchies > 30j)."""
     now_epoch = int(time.time())
     min_epoch = now_epoch - TELEMETRY_RANGE_DURATIONS.get(range_key, 86400)
     order_sql = "DESC" if str(order).upper() == "DESC" else "ASC"
@@ -300,7 +315,7 @@ def query_dashboard_series_range(
             f"""
             SELECT {_DASHBOARD_SERIES_SELECT_SQL} FROM telemetry
             WHERE epoch >= ?
-              AND NOT (status_code != -1 AND (raw_buffer_json = '{{}}' OR raw_buffer_json IS NULL))
+              AND (status_code = -1 OR raw_buffer_json IS NULL OR raw_buffer_json != '{{}}')
             ORDER BY epoch {order_sql}
             """,
             (min_epoch,),
@@ -311,18 +326,116 @@ def query_dashboard_series_range(
     ).fetchall()
 
 
+def _num_vals(rows: list[sqlite3.Row], key: str) -> list[float]:
+    return [float(r[key]) for r in rows if r[key] is not None]
+
+
+def _med_or_none(vals: list[float]) -> float | None:
+    return round(float(statistics.median(vals)), 3) if vals else None
+
+
+def _mean_or_none(vals: list[float]) -> float | None:
+    return round(sum(vals) / len(vals), 3) if vals else None
+
+
+def _aggregate_15m_bucket(bucket_utc: int, rows: list[sqlite3.Row]) -> tuple[Any, ...]:
+    statuses = [int(r["status_code"]) for r in rows if r["status_code"] is not None]
+    status_mode = Counter(statuses).most_common(1)[0][0] if statuses else 0
+    return (
+        bucket_utc,
+        _med_or_none(_num_vals(rows, "temp_ambient")),
+        _med_or_none(_num_vals(rows, "duct_left_temp")),
+        _med_or_none(_num_vals(rows, "duct_right_temp")),
+        _mean_or_none(_num_vals(rows, "weather_temp_ext")),
+        _mean_or_none(_num_vals(rows, "weather_wind_kmh")),
+        _mean_or_none(_num_vals(rows, "weather_solar_wm2")),
+        _mean_or_none(_num_vals(rows, "weather_solar_tilted_wm2")),
+        _mean_or_none(_num_vals(rows, "useful_power_w")),
+        _mean_or_none(_num_vals(rows, "duct_left_actual")),
+        _mean_or_none(_num_vals(rows, "duct_right_actual")),
+        status_mode,
+        _med_or_none(_num_vals(rows, "temp_fumes")),
+        _med_or_none(_num_vals(rows, "temp_probe_k")),
+        len(rows),
+    )
+
+
+def rollup_telemetry_15m(
+    conn: sqlite3.Connection,
+    since_epoch: int | None = None,
+    until_epoch: int | None = None,
+) -> int:
+    """Agrège les trames de télémétrie par tranches de 15 minutes dans telemetry_15m."""
+    has_15m = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='telemetry_15m'"
+    ).fetchone()
+    if not has_15m:
+        return 0
+    if since_epoch is None:
+        max_row = conn.execute("SELECT MAX(bucket_utc) FROM telemetry_15m").fetchone()
+        since_epoch = max(0, int(max_row[0]) - 900) if (max_row and max_row[0] is not None) else 0
+    if until_epoch is None:
+        until_epoch = int(time.time()) + 900
+
+    rows = conn.execute(
+        """
+        SELECT epoch, status_code, temp_ambient, duct_left_temp, duct_right_temp,
+               weather_temp_ext, weather_wind_kmh, weather_solar_wm2, weather_solar_tilted_wm2,
+               useful_power_w, duct_left_actual, duct_right_actual, temp_fumes, temp_probe_k
+        FROM telemetry
+        WHERE epoch >= ? AND epoch <= ?
+          AND status_code != -1
+        ORDER BY epoch ASC
+        """,
+        (since_epoch, until_epoch),
+    ).fetchall()
+    if not rows:
+        return 0
+
+    buckets: dict[int, list[sqlite3.Row]] = {}
+    for row in rows:
+        b_utc = (int(row["epoch"]) // 900) * 900
+        buckets.setdefault(b_utc, []).append(row)
+
+    payload = [_aggregate_15m_bucket(b_utc, b_rows) for b_utc, b_rows in sorted(buckets.items())]
+    conn.executemany(
+        """
+        INSERT OR REPLACE INTO telemetry_15m (
+            bucket_utc, t_amb_med, t_sx_med, t_dx_med, t_ext_mean, wind_mean,
+            solar_mean, solar_tilted_mean, p_comb_mean, v_sx_mean, v_dx_mean,
+            status_mode, t_fumes_med, t_probe_k_med, sample_count
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        payload,
+    )
+    return len(payload)
+
+
 def prune_database_retention(
     comm_mode: str | None = None,
-    retention_days: int = 95,
+    retention_days: int = 730,
+    raw_json_days: int = 30,
+    agg_15m_days: int = 1825,
     max_logs: int = 5000,
     max_audit: int = 5000,
+    now_epoch: int | None = None,
 ) -> None:
-    """Nettoyage périodique des données historiques (télémétrie 95j, logs 5000, audit commandes 5000)."""
+    """Rétention 3 étages : raw_buffer_json 30j, telemetry typée 730j, telemetry_15m 5 ans + incremental_vacuum."""
     active_m = comm_mode or get_active_mode()
-    retention_cutoff = int(datetime.now().timestamp()) - (retention_days * 86400)
+    ref_ts = int(now_epoch) if now_epoch is not None else int(datetime.now().timestamp())
+    raw_cutoff = ref_ts - (raw_json_days * 86400)
+    retention_cutoff = ref_ts - (retention_days * 86400)
+    agg_cutoff = ref_ts - (agg_15m_days * 86400)
+
     conn = get_db(active_m)
     try:
+        rollup_telemetry_15m(conn)
+        conn.execute(
+            "UPDATE telemetry SET raw_buffer_json = NULL WHERE epoch < ? AND raw_buffer_json IS NOT NULL",
+            (raw_cutoff,),
+        )
         conn.execute("DELETE FROM telemetry WHERE epoch < ?", (retention_cutoff,))
+        conn.execute("DELETE FROM telemetry_15m WHERE bucket_utc < ?", (agg_cutoff,))
         conn.execute(
             "DELETE FROM app_logs WHERE id NOT IN (SELECT id FROM app_logs ORDER BY id DESC LIMIT ?)",
             (max_logs,),
@@ -332,6 +445,8 @@ def prune_database_retention(
             (max_audit,),
         )
         conn.commit()
+        conn.execute("PRAGMA incremental_vacuum(200);")
+        conn.execute("PRAGMA optimize;")
     finally:
         conn.close()
 

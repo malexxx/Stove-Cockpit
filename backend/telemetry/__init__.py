@@ -15,8 +15,6 @@ from analytics import (
     clamp_nobis_trim,
     enrich_telemetry_record,
     evaluate_batch_combustion_and_trim,
-    evaluate_exhaust_quality,
-    evaluate_pellet_quality,
     get_pellet_batch_state,
     save_pellet_batch_state,
 )
@@ -24,6 +22,7 @@ from clients import agua_client, local_gateway_client, notification_service, wea
 from database import prune_database_retention
 from telemetry.collector import _collect_telemetry_unlocked, collect_telemetry_cycle
 from telemetry.commands import (
+    count_eeprom_writes_today,
     execute_register_write,
     execute_registers_batch_write,
     reset_pellet_batch_calibration,
@@ -59,8 +58,6 @@ __all__ = [
     "clamp_nobis_trim",
     "enrich_telemetry_record",
     "evaluate_batch_combustion_and_trim",
-    "evaluate_exhaust_quality",
-    "evaluate_pellet_quality",
     "get_pellet_batch_state",
     "save_pellet_batch_state",
     # Clients (rétro-compatibilité)
@@ -89,6 +86,7 @@ __all__ = [
     # Collecte & Commandes
     "collect_telemetry_cycle",
     "_collect_telemetry_unlocked",
+    "count_eeprom_writes_today",
     "execute_registers_batch_write",
     "execute_register_write",
     "reset_pellet_batch_calibration",

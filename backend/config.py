@@ -128,7 +128,7 @@ def _resolve_docker_version(app_version: str) -> str:
     return env_dv
 
 
-APP_VERSION: str = _resolve_app_version("0.2.0")
+APP_VERSION: str = _resolve_app_version("2.0.1")
 DOCKER_VERSION: str = _resolve_docker_version(APP_VERSION)
 
 SYSTEM_DB_PATH = os.path.join(DATA_DIR, "nobis_a10_system.db")
@@ -225,11 +225,8 @@ TELEMETRY_COLUMNS: dict[str, str] = {
     "temp_amb_setpoint": "REAL DEFAULT 19.0",
     "temp_fumes": "REAL DEFAULT 185.0",
     "temp_probe_k": "REAL DEFAULT 309.0",
-    "temp_board_ntc": "REAL DEFAULT NULL",
     "exhaust_rpm": "INTEGER DEFAULT 2200",
-    "exhaust_target_rpm": "INTEGER DEFAULT NULL",
     "depression_pa": "REAL DEFAULT 8.3",
-    "flame_light_idx": "INTEGER DEFAULT NULL",
     "glow_plug_on": "INTEGER DEFAULT 0",
     "power_level": "INTEGER DEFAULT 4",
     "power_actual": "INTEGER DEFAULT 4",
@@ -278,10 +275,9 @@ TELEMETRY_COLUMNS: dict[str, str] = {
     "chrono_p4_power": "INTEGER DEFAULT 7",
     "chrono_p4_temp": "REAL DEFAULT 20.0",
     "stove_clock_str": "TEXT DEFAULT '17:42 01/11/2026'",
-    "auger_on_time_s": "REAL DEFAULT NULL",
-    "auger_cycle_s": "REAL DEFAULT NULL",
-    "auger_duty_pct": "REAL DEFAULT NULL",
     "pellet_rate_kgh": "REAL DEFAULT 1.15",
+    "pellet_step_kg": "REAL DEFAULT 0.0",
+    "useful_power_w": "REAL DEFAULT 0.0",
     "pellet_hopper_pct": "REAL DEFAULT 78.0",
     "pellet_daily_kg": "REAL DEFAULT 8.4",
     "trim_pellet_pct": "INTEGER DEFAULT 0",
@@ -292,8 +288,18 @@ TELEMETRY_COLUMNS: dict[str, str] = {
     "weather_temp_ext": "REAL DEFAULT 10.7",
     "weather_humidity": "REAL DEFAULT 66.0",
     "weather_wind_kmh": "REAL DEFAULT 13.7",
+    "weather_gusts_kmh": "REAL DEFAULT 0.0",
+    "weather_solar_wm2": "REAL DEFAULT 0.0",
+    "weather_solar_tilted_wm2": "REAL DEFAULT 0.0",
+    "sensor_glitch_mask": "INTEGER DEFAULT 0",
     "runway_days_est": "REAL DEFAULT 15.0",
     "flame_delta_avg": "REAL DEFAULT 0.0",
     "dep_delta_avg": "REAL DEFAULT 0.0",
     "raw_buffer_json": "TEXT DEFAULT '{}'",
 }
+
+MQTT_BROKER_HOST: str = os.environ.get("MQTT_BROKER_HOST", "").strip()
+MQTT_BROKER_PORT: int = int(os.environ.get("MQTT_BROKER_PORT", "1883") or "1883")
+MQTT_USERNAME: str = os.environ.get("MQTT_USERNAME", "").strip()
+MQTT_PASSWORD: str = os.environ.get("MQTT_PASSWORD", "")
+MQTT_TOPIC_PREFIX: str = os.environ.get("MQTT_TOPIC_PREFIX", "stove_cockpit").strip() or "stove_cockpit"

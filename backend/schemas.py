@@ -68,7 +68,7 @@ class SnapshotCreatePayload(BaseModel):
     """Paramètres de création d'un cliché mémoire des registres du poêle."""
 
     model_config = ConfigDict(extra="ignore")
-    name: StrictStr | None = Field(default="", description="Nom descriptif du snapshot")
+    name: StrictStr | None = Field(default="", max_length=120, description="Nom descriptif du snapshot")
     refresh_live: StrictBool = Field(default=False, description="Forcer une lecture temps réel avant capture")
 
 
@@ -79,32 +79,141 @@ class SettingsPayload(BaseModel):
 
     comm_mode: Literal["simulation", "agua_cloud", "local_gateway"] | None = None
     poll_interval_s: NoBoolNumericOrStr = None
-    agua_brand: StrictStr | None = None
-    agua_api_url: StrictStr | None = None
-    agua_customer_code: StrictStr | None = None
-    agua_brand_id: StrictStr | None = None
-    agua_brand_header: StrictStr | None = None
-    agua_login_api_url: StrictStr | None = None
-    agua_email: StrictStr | None = None
-    agua_password: StrictStr | None = None
-    agua_id_device: StrictStr | None = None
-    agua_id_product: StrictStr | None = None
-    stove_name: StrictStr | None = None
+    agua_brand: StrictStr | None = Field(default=None, max_length=128)
+    agua_api_url: StrictStr | None = Field(default=None, max_length=512)
+    agua_customer_code: StrictStr | None = Field(default=None, max_length=64)
+    agua_brand_id: StrictStr | None = Field(default=None, max_length=64)
+    agua_brand_header: StrictStr | None = Field(default=None, max_length=128)
+    agua_login_api_url: StrictStr | None = Field(default=None, max_length=512)
+    agua_email: StrictStr | None = Field(default=None, max_length=256)
+    agua_password: StrictStr | None = Field(default=None, max_length=256)
+    agua_id_device: StrictStr | None = Field(default=None, max_length=128)
+    agua_id_product: StrictStr | None = Field(default=None, max_length=128)
+    stove_name: StrictStr | None = Field(default=None, max_length=128)
     hopper_capacity_kg: NoBoolNumericOrStr = None
-    local_gateway_url: StrictStr | None = None
-    weather_city: StrictStr | None = None
-    weather_lat: StrictStr | None = None
-    weather_lon: StrictStr | None = None
+    local_gateway_url: StrictStr | None = Field(default=None, max_length=512)
+    weather_city: StrictStr | None = Field(default=None, max_length=128)
+    weather_lat: StrictStr | None = Field(default=None, max_length=32)
+    weather_lon: StrictStr | None = Field(default=None, max_length=32)
     pellet_bag_price_eur: NoBoolNumericOrStr = None
     pellet_bags_stock: NoBoolNumericOrStr = None
     pellet_bags_used_season: NoBoolNumericOrStr = None
-    webhook_url: StrictStr | None = None
+    webhook_url: StrictStr | None = Field(default=None, max_length=512)
     matter_enabled: bool | StrictInt | StrictStr | None = None
-    matter_device_name: StrictStr | None = None
+    matter_device_name: StrictStr | None = Field(default=None, max_length=128)
     matter_port: NoBoolIntOrStr = None
-    duct_left_name: StrictStr | None = None
-    duct_right_name: StrictStr | None = None
-    cockpit_ui_mode: StrictStr | None = None
+    duct_left_name: StrictStr | None = Field(default=None, max_length=64)
+    duct_right_name: StrictStr | None = Field(default=None, max_length=64)
+    cockpit_ui_mode: StrictStr | None = Field(default=None, max_length=64)
+    mqtt_broker_host: StrictStr | None = Field(default=None, max_length=256)
+    mqtt_broker_port: NoBoolIntOrStr = None
+    mqtt_username: StrictStr | None = Field(default=None, max_length=128)
+    mqtt_password: StrictStr | None = Field(default=None, max_length=256)
+
+
+class HouseProfilePayload(BaseModel):
+    """Profil physique du logement (orientation solaire, sondes, ramonage, trémie, Tempo)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    solar_azimuth_deg: StrictInt | None = Field(default=None, ge=-180, le=180)
+    solar_tilt_deg: StrictInt | None = Field(default=None, ge=0, le=90)
+    sweeps_per_year_required: StrictInt | None = Field(default=None, ge=1, le=4)
+    sweep_tonnage_warn_kg: NoBoolOptionalFloat = Field(default=None, ge=500.0, le=10000.0, allow_inf_nan=False)
+    temp_sensor_mode: Literal["round", "floor", "schmitt", "fine"] | None = None
+    temp_quant_offset_c: NoBoolOptionalFloat = Field(default=None, ge=-2.0, le=2.0, allow_inf_nan=False)
+    hopper_capacity_kg: NoBoolOptionalFloat = Field(default=None, ge=5.0, le=500.0, allow_inf_nan=False)
+    has_reserve_sensor: bool | StrictInt | None = None
+    tempo_enabled: bool | StrictInt | None = None
+
+
+class SecondaryHeatingProfilePayload(BaseModel):
+    """Profil du chauffage secondaire (Gaz condensation par défaut, Fioul, PAC, Électrique, Aucun)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    energy_type: Literal["gas", "oil", "pac", "electric", "none"] | None = None
+    subtype: StrictStr | None = Field(default=None, max_length=64)
+    tariff_plan: StrictStr | None = Field(default=None, max_length=64)
+    unit_price_eur: NoBoolOptionalFloat = Field(default=None, ge=0.0, le=10.0, allow_inf_nan=False)
+    efficiency_or_cop: dict[str, NoBoolFloat] | None = None
+    coverage_scope: Literal["shared", "whole_house", "unconnected_rooms", "none"] | None = None
+    setback_temp_c: NoBoolOptionalFloat = Field(default=None, ge=5.0, le=25.0, allow_inf_nan=False)
+
+
+NotificationCategoryLiteral = Literal[
+    "tempo_red_eve",
+    "predictive_warning",
+    "stock_critical",
+    "legal_deadline_30d",
+    "advice_weather_mode",
+    "advice_chrono",
+    "advice_comfort_acoustic",
+    "open_window_hint",
+]
+
+
+class NotificationPreferenceItem(BaseModel):
+    """Préférence de routage d'une catégorie de notification."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    category: NotificationCategoryLiteral
+    push_enabled: bool | StrictInt
+    ui_feed_enabled: bool | StrictInt = True
+    cooldown_hours: StrictInt = Field(default=24, ge=1, le=720)
+
+
+class NotificationPreferencesPayload(BaseModel):
+    """Mise à jour groupée des préférences de routage des notifications."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    preferences: list[NotificationPreferenceItem] = Field(..., min_length=1, max_length=32)
+
+
+class AdvisorCardActionPayload(BaseModel):
+    """Action utilisateur sur une carte conseil (Appliqué ou Ignoré 7 j)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    status: Literal["applied", "dismissed"]
+    notes: StrictStr | None = Field(default=None, max_length=500)
+
+
+class AdvisorWhatIfPayload(BaseModel):
+    """Paramètres de simulation interactive What-If."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    setpoint_delta_c: NoBoolFloat = Field(default=0.0, ge=-5.0, le=5.0, allow_inf_nan=False)
+    mode: Literal["chrono", "p0_continuous", "comfort_clima"] = "chrono"
+    fan_front_speed: StrictInt = Field(default=8, ge=0, le=8)
+    days: StrictInt = Field(default=30, ge=1, le=90)
+
+
+class SecondaryOverridePayload(BaseModel):
+    """Marquage manuel d'une journée assurée par le chauffage secondaire."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    date_iso: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$", description="Date ISO AAAA-MM-JJ")
+    secondary_override: StrictBool = True
+
+
+class MaintenanceEventCreatePayload(BaseModel):
+    """Enregistrement d'une intervention d'entretien ou de ramonage (carnet légal unifié)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    appliance_scope: Literal["stove", "secondary"] = "stove"
+    event_type: Literal["brazier", "exchanger", "sweep", "annual_service", "pac_service", "part"]
+    ts_utc: StrictInt | None = Field(default=None, ge=946684800, le=4102444800)
+    cat_hours: NoBoolOptionalFloat = Field(default=None, ge=0.0, le=100000.0, allow_inf_nan=False)
+    pro_name: StrictStr | None = Field(default=None, max_length=120)
+    certificate_ref: StrictStr | None = Field(default=None, max_length=120)
+    resets_baseline: bool | StrictInt | None = None
+    notes: StrictStr | None = Field(default=None, max_length=500)
 
 
 class TestConnectionPayload(BaseModel):
@@ -114,17 +223,17 @@ class TestConnectionPayload(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     comm_mode: Literal["simulation", "agua_cloud", "local_gateway"] = "agua_cloud"
-    agua_brand: StrictStr | None = None
-    agua_api_url: StrictStr | None = None
-    agua_customer_code: StrictStr | None = None
-    agua_brand_id: StrictStr | None = None
-    agua_brand_header: StrictStr | None = None
-    agua_login_api_url: StrictStr | None = None
-    agua_email: StrictStr | None = None
-    agua_password: StrictStr | None = None
-    agua_id_device: StrictStr | None = None
-    agua_id_product: StrictStr | None = None
-    local_gateway_url: StrictStr | None = None
+    agua_brand: StrictStr | None = Field(default=None, max_length=128)
+    agua_api_url: StrictStr | None = Field(default=None, max_length=512)
+    agua_customer_code: StrictStr | None = Field(default=None, max_length=64)
+    agua_brand_id: StrictStr | None = Field(default=None, max_length=64)
+    agua_brand_header: StrictStr | None = Field(default=None, max_length=128)
+    agua_login_api_url: StrictStr | None = Field(default=None, max_length=512)
+    agua_email: StrictStr | None = Field(default=None, max_length=256)
+    agua_password: StrictStr | None = Field(default=None, max_length=256)
+    agua_id_device: StrictStr | None = Field(default=None, max_length=128)
+    agua_id_product: StrictStr | None = Field(default=None, max_length=128)
+    local_gateway_url: StrictStr | None = Field(default=None, max_length=512)
 
 
 class SilenceActivatePayload(BaseModel):
@@ -165,9 +274,9 @@ class ClientErrorPayload(BaseModel):
     """Rapport d'erreur JavaScript remonté par l'interface frontend."""
 
     model_config = ConfigDict(extra="ignore")
-    severity: StrictStr = Field(default="ERROR", description="Niveau de sévérité du log")
-    source: StrictStr = Field(default="FRONTEND", description="Composant émetteur de l'erreur")
-    message: StrictStr = Field(default="Erreur interface", description="Détail du message d'erreur")
+    severity: StrictStr = Field(default="ERROR", max_length=16, description="Niveau de sévérité du log")
+    source: StrictStr = Field(default="FRONTEND", max_length=64, description="Composant émetteur de l'erreur")
+    message: StrictStr = Field(default="Erreur interface", max_length=2000, description="Détail du message d'erreur")
 
 
 class StoveSetPayload(BaseModel):

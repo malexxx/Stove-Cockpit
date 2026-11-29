@@ -26,6 +26,7 @@ async function confirmHopperRefillChoice(bagsOrFull) {
     const j = await window.stoveProvider.refillHopper(payload);
     _hopperConfirmPromptShown = false;
     await refreshLatestOnly();
+    if (typeof loadPelletForecastPanel === "function") loadPelletForecastPanel();
     const capKg = j.hopper_capacity_kg ?? HOPPER_CAPACITY_KG;
     const stockBags = j.pellet_bags_stock ?? j.bags_stock ?? "--";
     showToast(`Trémie confirmée à ${j.pellet_hopper_pct}% (${capKg} kg max) — Stock restant : ${stockBags} sacs`);
@@ -520,4 +521,103 @@ function promptResetPelletBatch() {
       }
     }
   });
+}
+
+let _pelletForecastChart = null;
+
+function _renderPelletForecastChart(days) {
+  const canvas = document.getElementById("chart-pellet-forecast-7d");
+  if (!canvas || typeof Chart === "undefined" || !Array.isArray(days) || days.length === 0) return;
+
+  const labels = days.map((d) => String(d.date_iso || "").slice(5));
+  const p10 = days.map((d) => Number(d.p10_kg ?? 0));
+  const p50 = days.map((d) => Number(d.p50_kg ?? 0));
+  const p90 = days.map((d) => Number(d.p90_kg ?? 0));
+
+  if (_pelletForecastChart) {
+    _pelletForecastChart.destroy();
+    _pelletForecastChart = null;
+  }
+  _pelletForecastChart = new Chart(canvas.getContext("2d"), {
+    type: "line",
+    data: {
+      labels,
+      datasets: [
+        { label: "P90 (froid)", data: p90, borderColor: "rgba(251,146,60,0.45)", backgroundColor: "rgba(251,146,60,0.14)", borderDash: [4, 3], borderWidth: 1.5, pointRadius: 0, fill: "+1" },
+        { label: "P10 (doux)", data: p10, borderColor: "rgba(56,189,248,0.45)", borderDash: [4, 3], borderWidth: 1.5, pointRadius: 0, fill: false },
+        { label: "P50 (médiane)", data: p50, borderColor: "#f59e0b", backgroundColor: "rgba(245,158,11,0.2)", borderWidth: 2.5, tension: 0.25, pointRadius: 3, fill: false },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { labels: { color: "#d1d5db", boxWidth: 12, font: { size: 10 } } } },
+      scales: {
+        x: { ticks: { color: "#9ca3af", font: { size: 10 } }, grid: { color: "rgba(75,85,99,0.2)" } },
+        y: { beginAtZero: true, ticks: { color: "#9ca3af", font: { size: 10 } }, title: { display: true, text: "kg / j", color: "#9ca3af", font: { size: 10 } }, grid: { color: "rgba(75,85,99,0.2)" } },
+      },
+    },
+  });
+}
+
+async function loadPelletForecastPanel() {
+  if (!window.stoveProvider?.isContainerActive?.() || !window.stoveProvider?.getPelletForecast) return;
+  try {
+    const res = await window.stoveProvider.getPelletForecast();
+    const matEl = document.getElementById("pellet-forecast-maturity");
+    if (matEl) matEl.textContent = res?.maturity || "Prior physique";
+
+    const grav = res?.gravimetric || {};
+    const kEl = document.getElementById("pellet-k-intrinsic-val");
+    if (kEl) kEl.textContent = `k = ${Number(grav.k_intrinsic ?? 1.0).toFixed(3)}`;
+    const ancEl = document.getElementById("pellet-k-anchor-status");
+    if (ancEl) {
+      ancEl.textContent = grav.anchor_active
+        ? `Ancre 12 % active (${Number(grav.imq_trim_kg_since_anchor ?? 0).toFixed(1)} / 28 kg IMQ)`
+        : "En attente du 1er seuil réserve 12 %";
+    }
+
+    const runway = res?.runway || {};
+    const bandEl = document.getElementById("pellet-rupture-band");
+    if (bandEl) {
+      bandEl.textContent = `${Number(runway.runway_days_p10 ?? 0).toFixed(0)} – ${Number(runway.runway_days_p90 ?? 0).toFixed(0)} j (${runway.rupture_date_p50 || "--"})`;
+    }
+    const offEl = document.getElementById("pellet-offseason-hint");
+    if (offEl) offEl.classList.toggle("hidden", !runway.off_season_buy_hint);
+
+    const tempoEl = document.getElementById("pellet-tempo-badge");
+    const tColor = String(res?.tempo?.today_color || "DISABLED");
+    if (tempoEl) {
+      if (tColor === "DISABLED") {
+        tempoEl.classList.add("hidden");
+      } else {
+        tempoEl.classList.remove("hidden");
+        tempoEl.textContent = `Tempo: ${tColor}`;
+        tempoEl.className = "text-[10px] px-2 py-0.5 rounded-full border font-semibold " + (tColor === "RED" ? "bg-rose-950 text-rose-300 border-rose-700" : (tColor === "WHITE" ? "bg-gray-100 text-gray-900 border-gray-300" : "bg-sky-950 text-sky-300 border-sky-700"));
+      }
+    }
+
+    const sel = document.getElementById("pellet-sec-override-date");
+    if (sel && Array.isArray(res?.recent_days)) {
+      sel.innerHTML = res.recent_days
+        .map((d) => `<option value="${escapeHtml(d.date_iso)}">${escapeHtml(d.date_iso)} (${Number(d.kg_calibrated ?? 0).toFixed(1)} kg${d.secondary_override ? " · Appoint" : ""})</option>`)
+        .join("");
+    }
+    _renderPelletForecastChart(res?.days || []);
+  } catch (e) {
+    console.warn("[Pellets] Chargement prévision 7j impossible :", e);
+  }
+}
+
+async function markDaySecondaryOverride() {
+  const sel = document.getElementById("pellet-sec-override-date");
+  const dateIso = sel?.value;
+  if (!dateIso || !window.stoveProvider?.setSecondaryOverride) return;
+  try {
+    await window.stoveProvider.setSecondaryOverride(dateIso, true);
+    showToast(`🔥 Journée ${dateIso} marquée sur chauffage secondaire (exclue de l'entraînement).`);
+    await loadPelletForecastPanel();
+  } catch (e) {
+    showToast("Erreur marquage secondaire : " + e.message, true);
+  }
 }

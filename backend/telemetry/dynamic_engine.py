@@ -95,9 +95,10 @@ def evaluate_buffer(
             evaluated[key] = entry
             continue
 
-        if raw_int == READING_ERROR_VALUE:
+        if abs(raw_int) == READING_ERROR_VALUE:
             entry["value_raw"] = None
             entry["value"] = None
+            entry["is_glitch"] = True
             evaluated[key] = entry
             continue
 

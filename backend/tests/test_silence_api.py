@@ -71,6 +71,7 @@ class TestSilenceAPI(SimulationApiTestCase):
             conn = get_db(active_mode)
             try:
                 conn.execute("DELETE FROM telemetry WHERE epoch = ?", (test_epoch,))
+                conn.execute("UPDATE registers_catalog SET current_val = 0.0 WHERE reg_key = 'chrono_week_enable_set'")
                 conn.commit()
             finally:
                 conn.close()
@@ -99,6 +100,7 @@ class TestSilenceAPI(SimulationApiTestCase):
             ]
             for rk, _off, val in init_vals:
                 conn.execute("UPDATE registers_catalog SET current_val = ? WHERE reg_key = ?", (val, rk))
+            conn.execute("UPDATE registers_catalog SET current_val = 0.0 WHERE reg_key IN ('chrono_p1_days_mask', 'chrono_p2_days_mask')")
             conn.commit()
         finally:
             conn.close()
@@ -156,6 +158,8 @@ class TestSilenceAPI(SimulationApiTestCase):
             conn = get_db(active_mode)
             try:
                 conn.execute("DELETE FROM telemetry WHERE epoch = ?", (test_epoch,))
+                conn.execute("UPDATE registers_catalog SET current_val = 0.0 WHERE reg_key = 'chrono_week_enable_set'")
+                conn.execute("UPDATE registers_catalog SET current_val = 127.0 WHERE reg_key IN ('chrono_p1_days_mask', 'chrono_p2_days_mask')")
                 conn.commit()
             finally:
                 conn.close()
@@ -342,6 +346,20 @@ class TestSilenceAPI(SimulationApiTestCase):
             conn = get_db(active_mode)
             try:
                 conn.execute("DELETE FROM telemetry WHERE epoch = ?", (test_epoch,))
+                for rk, val in [
+                    ("chrono_week_enable_set", 0.0),
+                    ("chrono_p1_start_set", 48.0),
+                    ("chrono_p1_stop_set", 63.0),
+                    ("chrono_p1_days_mask", 127.0),
+                    ("chrono_p1_temperature_set", 19.0),
+                    ("chrono_p1_power_set", 7.0),
+                    ("chrono_p1_fan_front_set", 0.0),
+                    ("chrono_p1_tcanl_set", 20.0),
+                    ("chrono_p1_canl_set", 0.0),
+                    ("chrono_p1_tcanr_set", 20.0),
+                    ("chrono_p1_canr_set", 0.0),
+                ]:
+                    conn.execute("UPDATE registers_catalog SET current_val = ? WHERE reg_key = ?", (val, rk))
                 conn.commit()
             finally:
                 conn.close()

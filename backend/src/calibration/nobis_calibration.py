@@ -29,7 +29,115 @@ __all__ = [
     "PhaseBreakdownStats",
     "CalibrationResult",
     "NobisA10CalibrationEngine",
+    "IMQ_FLOWS_KG_H",
+    "IMQ_NOMINAL_USEFUL_KW",
+    "IMQ_EFFICIENCY_PCT",
+    "DEFAULT_IGNITION_FORFAIT_KG",
+    "K_INTRINSIC_MIN",
+    "K_INTRINSIC_MAX",
+    "RESERVE_ANCHOR_MIN_IMQ_KG",
+    "compute_pellet_rate_kg_h",
+    "compute_useful_power_w",
+    "update_gravimetric_k_intrinsic",
 ]
+
+# Courbe officielle IMQ CS25-0117813-01 (P1..P7) complétée pour P0, P8 et allumage
+IMQ_FLOWS_KG_H: dict[int, float] = {
+    0: 0.450,
+    1: 0.860,
+    2: 1.077,
+    3: 1.293,
+    4: 1.510,
+    5: 1.727,
+    6: 1.943,
+    7: 2.160,
+    8: 2.350,
+}
+
+IMQ_NOMINAL_USEFUL_KW: dict[int, float] = {
+    0: 2.00,
+    1: 3.80,
+    2: 4.75,
+    3: 5.70,
+    4: 6.65,
+    5: 7.60,
+    6: 8.55,
+    7: 9.50,
+    8: 10.30,
+}
+
+IMQ_EFFICIENCY_PCT: dict[int, float] = {
+    0: 92.0,
+    1: 93.2,
+    2: 92.8,
+    3: 92.4,
+    4: 92.1,
+    5: 91.7,
+    6: 91.3,
+    7: 90.9,
+    8: 90.5,
+}
+
+DEFAULT_IGNITION_FORFAIT_KG: float = 0.20
+K_INTRINSIC_MIN: float = 0.75
+K_INTRINSIC_MAX: float = 1.35
+RESERVE_ANCHOR_MIN_IMQ_KG: float = 28.0
+
+
+def compute_pellet_rate_kg_h(
+    status_code: int,
+    power_level: int,
+    trim_pellet_pct: float = 0.0,
+    k_intrinsic: float = 1.0,
+) -> float:
+    """Calcule le débit massique (kg/h) selon la courbe IMQ, Offset 70 et k_intrinsic."""
+    if int(status_code) not in (5, 6):
+        return 0.0
+    p = max(0, min(8, int(power_level)))
+    trim = max(-10.0, min(10.0, float(trim_pellet_pct)))
+    k = max(K_INTRINSIC_MIN, min(K_INTRINSIC_MAX, float(k_intrinsic)))
+    return round(IMQ_FLOWS_KG_H[p] * (1.0 + trim / 100.0) * k, 4)
+
+
+def compute_useful_power_w(
+    status_code: int,
+    power_level: int,
+    k_intrinsic: float = 1.0,
+    eta_override: float | None = None,
+    trim_pellet_pct: float = 0.0,
+) -> float:
+    """Calcule la puissance thermique utile livrée (W) sur la courbe certifiée IMQ."""
+    if int(status_code) not in (5, 6):
+        return 0.0
+    p = max(0, min(8, int(power_level)))
+    trim = max(-10.0, min(10.0, float(trim_pellet_pct)))
+    k = max(K_INTRINSIC_MIN, min(K_INTRINSIC_MAX, float(k_intrinsic)))
+    if eta_override is not None:
+        eta = max(0.5, min(1.0, float(eta_override)))
+        rate = IMQ_FLOWS_KG_H[p] * (1.0 + trim / 100.0) * k
+        return round(rate * 4800.0 * eta, 1)
+    return round(IMQ_NOMINAL_USEFUL_KW[p] * 1000.0 * (1.0 + trim / 100.0) * k, 1)
+
+
+def update_gravimetric_k_intrinsic(
+    bags_added_kg_since_anchor: float,
+    imq_trim_kg_since_anchor: float,
+    current_k_intrinsic: float = 1.0,
+    batch_changed: bool = False,
+) -> tuple[float, float | None, bool]:
+    """Met à jour k_intrinsic par EWMA bornée entre deux ancres réserve 12 % (>= 28 kg)."""
+    cur_k = max(K_INTRINSIC_MIN, min(K_INTRINSIC_MAX, float(current_k_intrinsic)))
+    if (
+        float(imq_trim_kg_since_anchor) < RESERVE_ANCHOR_MIN_IMQ_KG
+        or float(bags_added_kg_since_anchor) <= 0.0
+    ):
+        return round(cur_k, 4), None, False
+
+    raw_k_obs = float(bags_added_kg_since_anchor) / float(imq_trim_kg_since_anchor)
+    k_obs = max(K_INTRINSIC_MIN, min(K_INTRINSIC_MAX, raw_k_obs))
+    alpha = 0.40 if (batch_changed or abs(k_obs - cur_k) > 0.05) else 0.25
+    new_k = max(K_INTRINSIC_MIN, min(K_INTRINSIC_MAX, (1.0 - alpha) * cur_k + alpha * k_obs))
+    return round(new_k, 4), round(k_obs, 4), True
 
 
 class NobisA10CalibrationEngine:

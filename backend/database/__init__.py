@@ -21,10 +21,18 @@ from database.connection import (
     query_telemetry_range,
     read_registers_from_conn,
     reset_db_caches,
+    rollup_telemetry_15m,
     sys_db_session,
 )
 from database.logs import add_container_log, db_log, get_container_logs
 from database.migrations import _ensure_mode_tables, init_all_databases
+from database.schema import (
+    DEFAULT_NOTIFICATION_PREFERENCES,
+    apply_fresh_db_pragmas,
+    archive_legacy_sqlite_if_needed,
+    ensure_mode_schema_tables,
+    ensure_system_tables,
+)
 from database.secrets import (
     ENC_PREFIX,
     SENSITIVE_SETTING_KEYS,
@@ -36,7 +44,15 @@ from database.secrets import (
     migrate_plaintext_secrets,
     reset_secret_key_cache,
 )
-from database.seeder import seed_simulation_db_if_empty
+from database.seeder import (
+    seed_3zone_imbalance_45d,
+    seed_cold_start_5d,
+    seed_fouling_storm_80d,
+    seed_midseason_cycling_1c,
+    seed_secondary_setback_45d,
+    seed_simulation_db_if_empty,
+    seed_winter_180d,
+)
 
 _DB_INITIALIZED = False
 
@@ -71,11 +87,23 @@ __all__ = [
     "get_latest_telemetry",
     "query_telemetry_range",
     "prune_database_retention",
+    "rollup_telemetry_15m",
     "get_rolling_consumption_stats",
+    "DEFAULT_NOTIFICATION_PREFERENCES",
+    "apply_fresh_db_pragmas",
+    "archive_legacy_sqlite_if_needed",
+    "ensure_mode_schema_tables",
+    "ensure_system_tables",
     "_ensure_mode_tables",
     "init_all_databases",
     "db_log",
     "add_container_log",
     "get_container_logs",
     "seed_simulation_db_if_empty",
+    "seed_winter_180d",
+    "seed_fouling_storm_80d",
+    "seed_3zone_imbalance_45d",
+    "seed_cold_start_5d",
+    "seed_midseason_cycling_1c",
+    "seed_secondary_setback_45d",
 ]

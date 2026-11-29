@@ -28,6 +28,9 @@ backend/data/
 *.db
 *.db-wal
 *.db-shm
+*.bak
+*.db.*.bak
+data/matter_storage/
 .secret.key
 *.jks
 *.keystore

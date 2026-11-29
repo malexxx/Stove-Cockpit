@@ -163,6 +163,10 @@
       class="relative px-5 py-3 text-gray-400 hover:text-white whitespace-nowrap flex items-center gap-2 transition-all duration-150 cursor-pointer">
       <span>📊</span><span>Supervision</span>
     </button>
+    <button onclick="switchTab('tab-advisor')" id="btn-tab-advisor" data-tab="tab-advisor" data-requires="container"
+      class="relative px-5 py-3 text-gray-400 hover:text-white whitespace-nowrap flex items-center gap-2 transition-all duration-150 cursor-pointer">
+      <span>🧠</span><span>Copilote</span>
+    </button>
     <button onclick="switchTab('tab-plus-teaser')" id="btn-tab-plus-teaser" data-tab="tab-plus-teaser" data-requires="standalone-only"
       class="relative px-5 py-3 text-indigo-300 hover:text-white whitespace-nowrap flex items-center gap-2 font-semibold transition-all duration-150 cursor-pointer">
       <span>✨</span><span>Mode +</span>
@@ -198,6 +202,11 @@
       <span class="mob-tab-icon text-xl leading-none">📊</span>
       <span class="mob-tab-label text-[10px] leading-tight mt-0.5 font-medium truncate">Suivi</span>
     </button>
+    <button onclick="switchTab('tab-advisor')" id="mob-btn-tab-advisor" data-tab="tab-advisor" data-requires="container"
+      class="relative flex-1 flex flex-col items-center justify-center h-14 min-h-[56px] py-1 rounded-xl transition-all duration-150 cursor-pointer text-gray-400" title="Copilote / Conseils">
+      <span class="mob-tab-icon text-xl leading-none">🧠</span>
+      <span class="mob-tab-label text-[10px] leading-tight mt-0.5 font-medium truncate">Copilote</span>
+    </button>
     <button onclick="switchTab('tab-plus-teaser')" id="mob-btn-tab-plus-teaser" data-tab="tab-plus-teaser" data-requires="standalone-only"
       class="relative flex-1 flex flex-col items-center justify-center h-14 min-h-[56px] py-1 rounded-xl transition-all duration-150 cursor-pointer text-indigo-300" title="Mode +">
       <span class="mob-tab-icon text-xl leading-none">✨</span>
@@ -217,6 +226,7 @@
 <!-- @include partials/tab_pellets.html -->
 <!-- @include partials/tab_chrono.html -->
 <!-- @include partials/tab_dashboard.html -->
+<!-- @include partials/tab_advisor.html -->
 <!-- @include partials/tab_plus_teaser.html -->
     <!-- =================================================================== -->
     <!-- ONGLET 5 : PARAMÈTRES, TARAGES & OBSERVABILITÉ                       -->
@@ -284,6 +294,7 @@
   <script defer src="/js/features/silence.js"></script>
   <script defer src="/js/features/chrono.js"></script>
   <script defer src="/js/features/pellets_ai.js"></script>
+  <script defer src="/js/features/advisor.js"></script>
   <script defer src="/js/features/weather_flower.js"></script>
   <script defer src="/js/features/installer.js"></script>
   <script defer src="/js/features/settings.js"></script>

@@ -6,6 +6,7 @@ import uuid
 
 import httpx
 
+from clients.security import is_safe_webhook_url
 from config import AGUA_REG_KEY_ALIASES, BRANDS_BY_ID
 from database import get_sys_db
 
@@ -88,6 +89,10 @@ class AguaCloudClient:
             brand_id = str(s.get("agua_brand_id") or preset.get("brand_id") or self.BRAND_ID).strip()
             brand_header = str(s.get("agua_brand_header") or preset.get("brand") or "").strip()
             login_api_url = str(s.get("agua_login_api_url") or preset.get("login_api_url") or "").strip()
+            if api_url and not is_safe_webhook_url(api_url):
+                api_url = self.BASE_URL
+            if login_api_url and not is_safe_webhook_url(login_api_url):
+                login_api_url = ""
 
         return {
             "brand_key": brand_key,

@@ -3,7 +3,9 @@ from datetime import datetime
 import json
 from typing import Any
 
+from analytics import get_pellet_batch_state
 from config import HOPPER_CAPACITY_KG, STOVE_STATES, TELEMETRY_COLUMNS
+from src.calibration.nobis_calibration import compute_pellet_rate_kg_h, compute_useful_power_w
 from telemetry.decoder import (
     _is_app_silence_active,
     compute_hopper_runway,
@@ -11,7 +13,17 @@ from telemetry.decoder import (
     extract_chrono_fields,
     format_stove_clock,
 )
+from telemetry.digital_twin import DigitalTwin2R2C, FaultInjector, quantize_temp
 from telemetry.hub import _comm_status
+
+__all__ = [
+    "DigitalTwin2R2C",
+    "FaultInjector",
+    "quantize_temp",
+    "_sim_real_fan_register",
+    "_build_sim_raw_buffer",
+    "simulate_telemetry_step",
+]
 
 
 def _sim_real_fan_register(cmd_val: int, state: int, p_actual: int, is_front: bool = False) -> int:
@@ -163,7 +175,12 @@ def simulate_telemetry_step(
     temp_k = round(380.0 + p_actual * 30.0, 1) if (state == 5 and p_actual > 0) else (320.0 if state == 5 and p_actual == 0 else 28.0)
     rpm = int(1420 + p_actual * 70) if (state == 5 and p_actual > 0) else (1200 if state == 5 and p_actual == 0 else 0)
     sim_dep = round(2.3 + p_actual * 0.18, 1) if (state == 5 and p_actual > 0) else (1.8 if state == 5 and p_actual == 0 else 0.1)
-    rate_kgh = round(0.86 + max(0, p_actual - 1) * (1.30 / 6.0), 2) if (state == 5 and p_actual > 0) else (0.45 if state == 5 and p_actual == 0 else 0.0)
+
+    batch_state = get_pellet_batch_state()
+    k_intrinsic = float(batch_state.get("k_intrinsic", 1.0))
+    trim_pellet = float(r_val.get("trim_pellet_pct", 0.0))
+    rate_kgh = round(compute_pellet_rate_kg_h(state, p_actual, trim_pellet, k_intrinsic), 3)
+    useful_power_w = compute_useful_power_w(state, p_actual, k_intrinsic, trim_pellet_pct=trim_pellet)
 
     stove_clock_str = format_stove_clock(
         int(r_val.get("clock_hour_set", now.hour)),
@@ -232,11 +249,8 @@ def simulate_telemetry_step(
         "temp_amb_setpoint": sp_amb,
         "temp_fumes": temp_fumes,
         "temp_probe_k": temp_k,
-        "temp_board_ntc": None,
         "exhaust_rpm": rpm,
-        "exhaust_target_rpm": None,
         "depression_pa": sim_dep,
-        "flame_light_idx": None,
         "glow_plug_on": 1 if state in (2, 3, 4) else 0,
         "power_level": p_cmd,
         "power_actual": p_actual,
@@ -259,10 +273,9 @@ def simulate_telemetry_step(
         "duct_right_actual": duct_right_actual,
         **extract_chrono_fields(r_val),
         "stove_clock_str": stove_clock_str,
-        "auger_on_time_s": None,
-        "auger_cycle_s": None,
-        "auger_duty_pct": None,
         "pellet_rate_kgh": rate_kgh,
+        "pellet_step_kg": round(consumed_kg, 4),
+        "useful_power_w": useful_power_w,
         "pellet_hopper_pct": hopper,
         "pellet_daily_kg": daily_kg,
         "trim_pellet_pct": int(r_val.get("trim_pellet_pct", 0)),
@@ -273,6 +286,10 @@ def simulate_telemetry_step(
         "weather_temp_ext": weather["weather_temp_ext"],
         "weather_humidity": weather["weather_humidity"],
         "weather_wind_kmh": weather["weather_wind_kmh"],
+        "weather_gusts_kmh": float(weather.get("weather_gusts_kmh") or 0.0),
+        "weather_solar_wm2": float(weather.get("weather_solar_wm2") or 0.0),
+        "weather_solar_tilted_wm2": float(weather.get("weather_solar_tilted_wm2") or 0.0),
+        "sensor_glitch_mask": 0,
         "runway_days_est": runway_days,
         "flame_delta_avg": flame_delta_avg,
         "dep_delta_avg": dep_delta_avg,

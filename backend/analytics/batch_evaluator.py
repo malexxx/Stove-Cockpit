@@ -55,7 +55,7 @@ def _collect_stabilized_batch_samples(
         FROM telemetry
         WHERE epoch >= ?
           AND status_code != -1
-          AND (comm_mode = 'simulation' OR (raw_buffer_json IS NOT NULL AND raw_buffer_json != '{}'))
+          AND (comm_mode = 'simulation' OR raw_buffer_json IS NULL OR raw_buffer_json != '{}')
         ORDER BY epoch ASC
         """,
         (eval_start_epoch,),

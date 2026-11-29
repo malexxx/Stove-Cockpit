@@ -310,9 +310,6 @@ function updatePhaseHoverViews(idx, isHovering) {
     if (p3Auger) {
       if (row._isGap) {
         p3Auger.textContent = "--";
-      } else if (row.auger_on_time_s != null) {
-        const augerS = Number(row.auger_on_time_s);
-        p3Auger.textContent = `${augerS.toFixed(1)}s (${Number(row.pellet_rate_kgh ?? 0).toFixed(2)} kg/h)`;
       } else {
         const rate = Number(row.pellet_rate_kgh ?? 0);
         p3Auger.textContent = `${rate.toFixed(2)} kg/h (P${row.power_actual ?? 0})`;

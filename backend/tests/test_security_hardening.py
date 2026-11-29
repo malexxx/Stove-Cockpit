@@ -278,3 +278,62 @@ class TestSecurityHardening(BugBountyTestCase):
                 self.assertEqual(database.get_settings_dict()["agua_password"], "secret-pass")
                 # comm_mode déjà non-vide en base reste préservé
                 self.assertEqual(rows2["comm_mode"], "simulation")
+
+    def test_bb_v201_ssrf_mqtt_agua_pip_and_notif_allowlist(self):
+        from services.update_service import _sync_python_dependencies_if_needed
+
+        self.assertTrue(clients.is_safe_mqtt_broker("192.168.1.50", 1883))
+        for bad_h, bad_p in [
+            ("127.0.0.1", 1883),
+            ("localhost", 1883),
+            ("169.254.169.254", 1883),
+            ("192.168.1.50", 8080),
+            ("192.168.1.50", 5549),
+        ]:
+            self.assertFalse(clients.is_safe_mqtt_broker(bad_h, bad_p))
+
+        with temporary_settings({"comm_mode": "simulation"}):
+            self.assertEqual(
+                self.client.post("/api/settings", json={"mqtt_broker_host": "169.254.169.254"}).status_code,
+                400,
+            )
+            self.assertEqual(
+                self.client.post(
+                    "/api/settings",
+                    json={"agua_brand": "custom", "agua_api_url": "http://169.254.169.254/latest"},
+                ).status_code,
+                400,
+            )
+            self.assertEqual(
+                self.client.post(
+                    "/api/test-connection",
+                    json={"comm_mode": "agua_cloud", "agua_brand": "custom", "agua_api_url": "http://10.0.0.5/api"},
+                ).status_code,
+                400,
+            )
+            self.assertEqual(
+                self.client.put(
+                    "/api/settings/notifications",
+                    json={"preferences": [{"category": "malicious_cat", "push_enabled": True}]},
+                ).status_code,
+                422,
+            )
+            self.assertEqual(
+                self.client.post(
+                    "/api/logs/client-error",
+                    json={"severity": "ERROR", "source": "UI", "message": "x" * 2050},
+                ).status_code,
+                422,
+            )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            st_dir = os.path.join(tmpdir, "stage")
+            im_dir = os.path.join(tmpdir, "image")
+            os.makedirs(st_dir)
+            os.makedirs(im_dir)
+            with open(os.path.join(im_dir, "requirements.txt"), "w", encoding="utf-8") as f:
+                f.write("fastapi==0.162.5\n")
+            with open(os.path.join(st_dir, "requirements.txt"), "w", encoding="utf-8") as f:
+                f.write("fastapi==0.162.5\n--extra-index-url https://evil.example/simple\n")
+            with self.assertRaises(ValueError):
+                _sync_python_dependencies_if_needed(st_dir, im_dir)

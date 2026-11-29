@@ -13,14 +13,17 @@ from clients.http_pool import (
     init_http_client,
 )
 from clients.local_gateway import LocalGatewayClient, local_gateway_client
+from clients.mqtt_bridge import MqttBridgeService, build_discovery_payloads, mqtt_bridge
 from clients.notifications import NotificationService, notification_service
 from clients.security import (
     _FORBIDDEN_HOSTS,
     _is_forbidden_webhook_ip,
     _is_loopback_or_metadata_ip,
     is_safe_gateway_url,
+    is_safe_mqtt_broker,
     is_safe_webhook_url,
 )
+from clients.tempo_service import TempoService, tempo_service
 from clients.weather import WeatherService, weather_service
 
 __all__ = [
@@ -29,15 +32,21 @@ __all__ = [
     "_is_loopback_or_metadata_ip",
     "is_safe_webhook_url",
     "is_safe_gateway_url",
+    "is_safe_mqtt_broker",
     "init_http_client",
     "close_http_client",
     "borrow_http_client",
     "NotificationService",
     "notification_service",
+    "TempoService",
+    "tempo_service",
     "WeatherService",
     "weather_service",
     "AguaCloudClient",
     "agua_client",
     "LocalGatewayClient",
     "local_gateway_client",
+    "MqttBridgeService",
+    "mqtt_bridge",
+    "build_discovery_payloads",
 ]

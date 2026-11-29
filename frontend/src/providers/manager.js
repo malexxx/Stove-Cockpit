@@ -1089,4 +1089,111 @@ export class ProviderManager {
       timeoutMs: 60000,
     });
   }
+
+  // --- Copilote / Conseils & Profils Conteneur (100 % lecture seule) ---
+  async getHouseProfile() {
+    this._requireContainer("Le profil logement");
+    return this._containerJson("/api/settings/house-profile");
+  }
+
+  async saveHouseProfile(payload, extraHeaders = {}) {
+    this._requireContainer("Le profil logement");
+    return this._containerJson("/api/settings/house-profile", { method: "PUT", headers: extraHeaders, body: payload });
+  }
+
+  async getSecondaryHeatingProfile() {
+    this._requireContainer("Le profil chauffage secondaire");
+    return this._containerJson("/api/settings/secondary-heating");
+  }
+
+  async saveSecondaryHeatingProfile(payload, extraHeaders = {}) {
+    this._requireContainer("Le profil chauffage secondaire");
+    return this._containerJson("/api/settings/secondary-heating", { method: "PUT", headers: extraHeaders, body: payload });
+  }
+
+  async getNotificationPreferences() {
+    this._requireContainer("Les préférences de notifications");
+    return this._containerJson("/api/settings/notifications");
+  }
+
+  async saveNotificationPreferences(payload, extraHeaders = {}) {
+    this._requireContainer("Les préférences de notifications");
+    return this._containerJson("/api/settings/notifications", { method: "PUT", headers: extraHeaders, body: payload });
+  }
+
+  async getAdvisorCards() {
+    this._requireContainer("Le Copilote / Conseils");
+    return this._containerJson("/api/advisor/cards");
+  }
+
+  async postAdvisorCardAction(cardId, status, notes = null, extraHeaders = {}) {
+    this._requireContainer("Le Copilote / Conseils");
+    return this._containerJson(`/api/advisor/cards/${encodeURIComponent(cardId)}/action`, {
+      method: "POST",
+      headers: extraHeaders,
+      body: { status, ...(notes ? { notes } : {}) },
+    });
+  }
+
+  async getAdvisorChronoAudit() {
+    this._requireContainer("L'audit Chrono");
+    return this._containerJson("/api/advisor/chrono-audit");
+  }
+
+  async postAdvisorWhatIf(payload, extraHeaders = {}) {
+    this._requireContainer("Le simulateur What-If");
+    return this._containerJson("/api/advisor/what-if", { method: "POST", headers: extraHeaders, body: payload });
+  }
+
+  async getAdvisorZones() {
+    this._requireContainer("L'équilibrage 3 zones");
+    return this._containerJson("/api/advisor/zones");
+  }
+
+  async getAdvisorEnergyLegal() {
+    this._requireContainer("L'arbitrage énergétique et le carnet légal");
+    return this._containerJson("/api/advisor/energy-legal");
+  }
+
+  async getAdvisorHealth() {
+    this._requireContainer("La supervision prédictive Nobis A10");
+    return this._containerJson("/api/advisor/health");
+  }
+
+  async getPelletForecast() {
+    this._requireContainer("Les prévisions granulés 7 jours");
+    return this._containerJson("/api/pellets/forecast");
+  }
+
+  async setSecondaryOverride(dateIso, secondaryOverride = true, extraHeaders = {}) {
+    this._requireContainer("Le marquage chauffage secondaire");
+    return this._containerJson("/api/pellets/secondary-override", {
+      method: "POST",
+      headers: extraHeaders,
+      body: { date_iso: dateIso, secondary_override: Boolean(secondaryOverride) },
+    });
+  }
+
+  async getMaintenanceEvents() {
+    this._requireContainer("Le carnet d'entretien légal");
+    return this._containerJson("/api/maintenance/events");
+  }
+
+  async addMaintenanceEvent(payload, extraHeaders = {}) {
+    this._requireContainer("L'ajout d'un entretien légal");
+    return this._containerJson("/api/maintenance/events", { method: "POST", headers: extraHeaders, body: payload });
+  }
+
+  async deleteMaintenanceEvent(eventId, extraHeaders = {}) {
+    this._requireContainer("La suppression d'un entretien légal");
+    return this._containerJson(`/api/maintenance/events/${encodeURIComponent(eventId)}`, {
+      method: "DELETE",
+      headers: extraHeaders,
+    });
+  }
+
+  async recalibrateThermalModel(extraHeaders = {}) {
+    this._requireContainer("La calibration thermique 2R2C");
+    return this._containerJson("/api/advisor/recalibrate-thermal", { method: "POST", headers: extraHeaders });
+  }
 }

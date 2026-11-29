@@ -8,6 +8,7 @@ from datetime import datetime
 import os
 import sys
 import time
+from typing import Any
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
@@ -16,19 +17,30 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 
-from clients import close_http_client, init_http_client
+from analytics import (
+    calibrate_and_store_thermal_models,
+    compute_kg_since_last_event,
+    evaluate_and_persist_predictive_health,
+    evaluate_legal_compliance,
+    refresh_forecast_cache,
+    rollup_daily_summary,
+)
+from clients import close_http_client, init_http_client, mqtt_bridge, notification_service, tempo_service
 from config import APP_VERSION, DATA_DIR, DOCKER_VERSION, FRONTEND_DIST_DIR
 from database import (
     add_container_log,
     db_log,
     get_active_mode,
+    get_db,
     get_settings_dict,
+    get_sys_db,
     init_all_databases,
     prune_database_retention,
     seed_simulation_db_if_empty,
 )
 from matter_service import matter_manager
 from middleware.security import register_security_and_error_handlers
+from routers.advisor import router as advisor_router
 from routers.calibration import router as calibration_router
 from routers.dashboard import (
     MAX_SSE_SUBSCRIBERS,
@@ -36,7 +48,9 @@ from routers.dashboard import (
     router as dashboard_router,
     set_shutting_down,
 )
+from routers.maintenance import router as maintenance_router
 from routers.matter import router as matter_router
+from routers.settings_profile import router as settings_profile_router
 from routers.silence import router as silence_router
 from routers.stove import router as stove_router
 from routers.system import router as system_router
@@ -122,6 +136,72 @@ async def _restore_or_schedule_silence_on_startup(active_mode: str) -> None:
     )
 
 
+def _run_daily_summary_and_cache(mode: str | None = None) -> dict[str, Any]:
+    active_m = mode or get_active_mode()
+    conn = get_db(active_m)
+    try:
+        rollup_daily_summary(conn)
+        conn.commit()
+        tm_count = conn.execute("SELECT COUNT(*) FROM thermal_model").fetchone()[0]
+        t15_count = conn.execute("SELECT COUNT(*) FROM telemetry_15m").fetchone()[0]
+        if int(tm_count) == 0 and int(t15_count) >= 12:
+            calibrate_and_store_thermal_models(conn=conn, mode=active_m)
+        else:
+            refresh_forecast_cache(conn=conn, mode=active_m)
+        events = [dict(r) for r in conn.execute("SELECT * FROM maintenance_events").fetchall()]
+        kg_sweep = compute_kg_since_last_event(conn, "stove", ("sweep",))
+        row_c = conn.execute("SELECT cat_service_hours FROM telemetry ORDER BY epoch DESC LIMIT 1").fetchone()
+        cat_h = float(row_c["cat_service_hours"]) if (row_c and row_c["cat_service_hours"] is not None) else 1420.0
+        health = evaluate_and_persist_predictive_health(conn=conn, mode=active_m)
+    finally:
+        conn.close()
+
+    sconn = get_sys_db()
+    try:
+        hp_r = sconn.execute("SELECT * FROM house_profile WHERE id = 1").fetchone()
+        sec_r = sconn.execute("SELECT * FROM secondary_heating_profile WHERE id = 1").fetchone()
+    finally:
+        sconn.close()
+    legal = evaluate_legal_compliance(
+        events,
+        dict(hp_r) if hp_r else {},
+        dict(sec_r) if sec_r else {},
+        kg_sweep,
+        cat_h,
+    )
+    return {"mode": active_m, "legal": legal, "health": health}
+
+
+async def _nightly_maintenance_job() -> None:
+    """Rétention 3 étages, agrégation daily_summary, prévisions Huber-Ridge et alertes J-30."""
+    await asyncio.to_thread(prune_database_retention)
+    info = await asyncio.to_thread(_run_daily_summary_and_cache)
+    settings = get_settings_dict()
+    webhook_url = (settings.get("webhook_url") or "").strip()
+    if not webhook_url:
+        return
+    for ob in info["legal"]["obligations"]:
+        if ob["status"] in ("DUE_SOON", "OVERDUE", "TONNAGE_WARN"):
+            await notification_service.send_category_webhook(
+                "legal_deadline_30d",
+                webhook_url,
+                f"📋 Échéance légale : {ob['label']}",
+                ob["summary"],
+                f"legal_{ob['key']}_{ob['status']}",
+                info["mode"],
+            )
+    for prec in (info.get("health") or {}).get("precursors", []):
+        await notification_service.process_stateful_alert(
+            "predictive_warning",
+            f"pred_{prec['family']}",
+            str(prec.get("state") or "OK"),
+            webhook_url,
+            f"🛡️ {prec['title']}",
+            prec["advice"],
+            info["mode"],
+        )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Initialise les bases, le jeton API, le pool HTTP, APScheduler et le pont Matter puis arrête proprement."""
@@ -131,6 +211,7 @@ async def lifespan(app: FastAPI):
     init_all_databases()
     get_or_create_api_token()
     seed_simulation_db_if_empty()
+    await asyncio.to_thread(_run_daily_summary_and_cache)
     await init_http_client()
 
     settings = get_settings_dict()
@@ -159,12 +240,38 @@ async def lifespan(app: FastAPI):
 
     prepare_scheduler_for_running_loop()
     scheduler.add_job(collect_telemetry_cycle, "interval", seconds=interval_s, id="telemetry_job", replace_existing=True)
-    scheduler.add_job(prune_database_retention, "interval", hours=12, id="retention_prune_job", replace_existing=True)
+    scheduler.add_job(
+        _nightly_maintenance_job,
+        "cron",
+        hour=0,
+        minute=10,
+        id="retention_prune_job",
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        tempo_service.check_and_notify_red_eve,
+        "cron",
+        hour=11,
+        minute=15,
+        id="tempo_daily_job",
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        calibrate_and_store_thermal_models,
+        "cron",
+        day_of_week="sun",
+        hour=3,
+        minute=0,
+        id="thermal_inertia_weekly_job",
+        replace_existing=True,
+    )
     scheduler.add_job(scheduled_update_check_job, "interval", hours=6, id="update_check_job", replace_existing=True)
     scheduler.start()
 
     if matter_manager.is_enabled():
         await matter_manager.ensure_started()
+    if mqtt_bridge.is_configured():
+        await asyncio.to_thread(mqtt_bridge.start)
 
     try:
         await collect_telemetry_cycle(active_mode)
@@ -187,6 +294,7 @@ async def lifespan(app: FastAPI):
         notify_sse_shutdown()
         if scheduler.running:
             scheduler.shutdown(wait=False)
+        await asyncio.to_thread(mqtt_bridge.stop)
         await matter_manager.stop()
         await close_http_client()
 
@@ -204,6 +312,9 @@ app.include_router(matter_router)
 app.include_router(calibration_router)
 app.include_router(stove_router)
 app.include_router(system_router)
+app.include_router(settings_profile_router)
+app.include_router(advisor_router)
+app.include_router(maintenance_router)
 app.include_router(dashboard_router)
 
 if os.path.isdir(FRONTEND_DIST_DIR):

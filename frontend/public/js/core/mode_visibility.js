@@ -42,12 +42,12 @@ function applyModeVisibility() {
   }
 
   // Rediriger si l'onglet actif n'est pas autorisé dans le mode courant
-  const activeSections = ["tab-pellets", "tab-dashboard", "tab-plus-teaser"];
+  const activeSections = ["tab-pellets", "tab-dashboard", "tab-advisor", "tab-plus-teaser"];
   for (const id of activeSections) {
     const sec = document.getElementById(id);
     const isVisible = sec && !sec.classList.contains("hidden") && sec.style.display !== "none";
     if (!isVisible) continue;
-    if ((id === "tab-pellets" || id === "tab-dashboard") && !isContainer) {
+    if ((id === "tab-pellets" || id === "tab-dashboard" || id === "tab-advisor") && !isContainer) {
       if (typeof switchTab === "function") switchTab("tab-control");
       break;
     }

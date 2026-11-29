@@ -352,4 +352,67 @@ describe("ProviderManager", () => {
     expect(pm.needsOnboarding()).toBe(false);
     pingSpy.mockRestore();
   });
+
+  it("maintient weather_direct.js actif hors conteneur (standalone/demo) mais jamais en mode container", async () => {
+    const pm = new ProviderManager();
+    pm.prefs = { app_mode: "standalone", weather_lat: "48.8566", weather_lon: "2.3522" };
+    await pm.resolveActiveMode();
+    const wSpy = vi.spyOn(pm.weather, "fetchCurrent").mockResolvedValue({
+      weather_temp_ext: 8.5,
+      weather_humidity: 70,
+      weather_wind_kmh: 12,
+      forecast_daily_means: [8.0, 7.5],
+      forecast_daily_mins: [4.0, 3.5],
+      forecast_daily_maxs: [12.0, 11.5],
+      forecast_daily_dates: ["2026-11-28", "2026-11-29"],
+    });
+    vi.spyOn(pm.agua, "readBuffer").mockResolvedValue({ 8: 5, 103: 20 });
+
+    await pm.getLatest();
+    expect(wSpy).toHaveBeenCalledTimes(1);
+
+    wSpy.mockClear();
+    pm.mode = "container";
+    pm.prefs.app_mode = "container";
+    pm.container.configure("http://192.168.1.50:8080", "tok-123");
+    vi.spyOn(pm.container, "request").mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ latest: { status_code: 5, temp_ambient: 20 }, settings: {} }),
+    });
+    await pm.loadDashboard("24h");
+    await pm.getLatest();
+    expect(wSpy).not.toHaveBeenCalled();
+  });
+
+  it("expose les endpoints Lot 2 (prévisions 7j, secondary_override, énergie/légal, maintenance) en mode container", async () => {
+    const pm = new ProviderManager();
+    pm.mode = "container";
+    pm.prefs = { app_mode: "container" };
+    pm.container.configure("http://192.168.1.50:8080", "tok-123");
+    const reqSpy = vi.spyOn(pm.container, "request").mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ status: "ok" }),
+    });
+
+    await pm.getPelletForecast();
+    await pm.setSecondaryOverride("2026-11-28", true);
+    await pm.getAdvisorEnergyLegal();
+    await pm.getMaintenanceEvents();
+    await pm.addMaintenanceEvent({ appliance_scope: "stove", event_type: "sweep" });
+    await pm.deleteMaintenanceEvent(12);
+    await pm.recalibrateThermalModel();
+
+    const calledPaths = reqSpy.mock.calls.map((c) => c[0]);
+    expect(calledPaths).toEqual([
+      "/api/pellets/forecast",
+      "/api/pellets/secondary-override",
+      "/api/advisor/energy-legal",
+      "/api/maintenance/events",
+      "/api/maintenance/events",
+      "/api/maintenance/events/12",
+      "/api/advisor/recalibrate-thermal",
+    ]);
+  });
 });

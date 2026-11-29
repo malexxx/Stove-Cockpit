@@ -11,8 +11,10 @@ from clients import (
     AguaCloudClient,
     agua_client,
     is_safe_gateway_url,
+    is_safe_mqtt_broker,
     is_safe_webhook_url,
     local_gateway_client,
+    mqtt_bridge,
     notification_service,
     weather_service,
 )
@@ -50,6 +52,10 @@ _SENSITIVE_SETTINGS = {
     "webhook_url",
     "matter_enabled",
     "matter_port",
+    "mqtt_broker_host",
+    "mqtt_broker_port",
+    "mqtt_username",
+    "mqtt_password",
 }
 
 
@@ -101,8 +107,29 @@ VALID_COCKPIT_UI_MODES = {
 }
 
 
+async def _validate_agua_and_mqtt_urls(raw_dict: dict) -> None:
+    for url_key in ("agua_api_url", "agua_login_api_url"):
+        if url_key in raw_dict:
+            u = str(raw_dict[url_key] or "").strip()
+            if u and not await asyncio.to_thread(is_safe_webhook_url, u):
+                raise HTTPException(status_code=400, detail="URL Cloud Agua IOT invalide ou rejetée par le filtre anti-SSRF.")
+            raw_dict[url_key] = u.rstrip("/") if url_key == "agua_api_url" else u
+
+    if "mqtt_broker_host" in raw_dict:
+        mqtt_host = str(raw_dict["mqtt_broker_host"] or "").strip()
+        raw_port = raw_dict.get("mqtt_broker_port") or get_settings_dict().get("mqtt_broker_port") or 1883
+        try:
+            mqtt_port = int(raw_port)
+        except (ValueError, TypeError):
+            mqtt_port = 0
+        if mqtt_host and not await asyncio.to_thread(is_safe_mqtt_broker, mqtt_host, mqtt_port):
+            raise HTTPException(status_code=400, detail="Hôte ou port broker MQTT invalide ou rejeté par le filtre anti-SSRF.")
+        raw_dict["mqtt_broker_host"] = mqtt_host
+
+
 async def _validate_and_normalize_settings(raw_dict: dict) -> None:
     _apply_brand_preset_defaults(raw_dict)
+    await _validate_agua_and_mqtt_urls(raw_dict)
     if "webhook_url" in raw_dict:
         wh_url = str(raw_dict["webhook_url"] or "").strip()
         if wh_url and not await asyncio.to_thread(is_safe_webhook_url, wh_url):
@@ -181,6 +208,10 @@ async def api_save_settings(payload: SettingsPayload):
     db_log("INFO", "SETTINGS", f"Configuration enregistrée. Base active : {db_file_name}", new_mode)
 
     await _apply_matter_settings_update(raw_dict, new_mode)
+    if any(k.startswith("mqtt_") for k in raw_dict):
+        await asyncio.to_thread(mqtt_bridge.stop)
+        if mqtt_bridge.is_configured():
+            await asyncio.to_thread(mqtt_bridge.start)
     await collect_telemetry_cycle(new_mode)
     return {"status": "ok", "settings": get_public_settings_dict(), "active_db": db_file_name}
 
@@ -232,6 +263,11 @@ async def api_test_connection(payload: TestConnectionPayload):
     if mode == "simulation":
         return {"status": "ok", "mode": "simulation", "active_db": os.path.basename(MODE_DB_PATHS["simulation"]), "weather": weather}
     elif mode == "agua_cloud":
+        if "agua_brand" in raw_dict:
+            _apply_brand_preset_defaults(settings)
+        await _validate_agua_and_mqtt_urls(
+            {k: settings[k] for k in ("agua_api_url", "agua_login_api_url") if k in settings}
+        )
         # Client isolé dédié au test pour ne jamais muter le singleton agua_client en cours de collecte
         probe_client = AguaCloudClient()
         try:
@@ -381,8 +417,8 @@ async def api_geolocate_ip():
                             "city": city,
                             "source": "ip",
                         }
-                except Exception:
-                    continue
+                except Exception as exc:
+                    logger.debug("Fournisseur IP %s indisponible : %s", url, exc)
     except Exception as exc:
         logger.debug("Géolocalisation IP indisponible : %s", exc)
     raise HTTPException(status_code=503, detail="Géolocalisation IP indisponible.")

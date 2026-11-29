@@ -127,3 +127,25 @@ def is_safe_gateway_url(url: str) -> bool:
         return True if dns_ok is None else dns_ok
     except Exception:
         return False
+
+
+def is_safe_mqtt_broker(host: str, port: int = 1883) -> bool:
+    """Valide un hôte/port broker MQTT (autorise LAN privé, bloque loopback/metadata et ports internes)."""
+    try:
+        clean_host = (host or "").strip()
+        if not clean_host or any(ch in clean_host for ch in ("/", "@", "?", "#", " ")):
+            return False
+        port_i = int(port)
+        if not (1 <= port_i <= 65535) or port_i in (22, 1220, 1221, 5549, 8080):
+            return False
+        parsed_host = _extract_safe_parsed_host(f"http://{clean_host}:{port_i}", block_dot_local=False)
+        if not parsed_host:
+            return False
+        _, hostname = parsed_host
+        literal_ok = _check_literal_ip(hostname, _is_loopback_or_metadata_ip)
+        if literal_ok is not None:
+            return literal_ok
+        dns_ok = _all_dns_ips_allowed(hostname, _is_loopback_or_metadata_ip)
+        return True if dns_ok is None else dns_ok
+    except Exception:
+        return False

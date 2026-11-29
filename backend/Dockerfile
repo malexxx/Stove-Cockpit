@@ -19,17 +19,20 @@ FROM python:3.12-slim-trixie
 
 LABEL org.opencontainers.image.title="Stove Cockpit Server" \
     org.opencontainers.image.description="Supervision 24/7, historique SQLite et passerelle Matter locale pour poêles Micronova (HTTP pur)" \
-    org.opencontainers.image.version="0.2.0" \
+    org.opencontainers.image.version="2.0.1" \
     org.opencontainers.image.licenses="MIT" \
     org.opencontainers.image.source="https://github.com/malexxx/Stove-Cockpit" \
     org.opencontainers.image.vendor="Stove Cockpit"
 
-ARG APP_VERSION=0.2.0
-ARG DOCKER_VERSION=v0.2.0
+ARG APP_VERSION=2.0.1
+ARG DOCKER_VERSION=v2.0.1
 ARG GIT_COMMIT=""
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
+    OPENBLAS_NUM_THREADS=1 \
+    OMP_NUM_THREADS=1 \
+    MKL_NUM_THREADS=1 \
     TZ=Europe/Paris \
     APP_VERSION=${APP_VERSION} \
     DOCKER_VERSION=${DOCKER_VERSION} \

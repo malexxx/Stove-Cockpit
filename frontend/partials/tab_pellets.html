@@ -147,20 +147,20 @@
                           <span>Degré Jour Unifié (DJU)</span>
                         </span>
                         <span
-                          class="text-[9px] text-orange-300/80 bg-orange-950 px-1.5 py-0.5 rounded border border-orange-800/60 font-mono">Base
-                          19°C</span>
+                          class="text-[9px] text-orange-300/80 bg-orange-950 px-1.5 py-0.5 rounded border border-orange-800/60 font-mono">COSTIC
+                          18°C</span>
                       </div>
                       <p class="text-gray-300 text-[10px] mb-2 leading-relaxed">
-                        Indicateur thermique mesurant l'écart entre la température extérieure et la consigne
-                        intérieure (19°C).
+                        Degrés-Jours Unifiés professionnels (méthode COSTIC / OPERAT) croisés avec votre régression
+                        Huber-Ridge bayésienne et l'ancrage gravimétrique à 12 %.
                       </p>
                       <div
                         class="bg-gray-900/90 border border-gray-800 rounded p-1.5 mb-2 font-mono text-[10px] text-orange-200">
-                        DJU = 19°C − T°ext moyenne
+                        DJU COSTIC(Tmin, Tmax, 18 °C) + Vent×DJU + [P10, P50, P90]
                       </div>
                       <p class="text-gray-400 text-[10px] leading-tight">
-                        🎯 <b>Rôle Pellets :</b> Croise les prévisions météo 14 jours avec votre stock pour estimer
-                        la consommation future (~0,78 kg/DJU) et la date d'épuisement.
+                        🎯 <b>Rôle Pellets :</b> Calibre l'autonomie réelle et la fourchette de rupture palette [P10,
+                        P90] en excluant les journées assurées par le chauffage secondaire.
                       </p>
                       <div onclick="showDjuInfoModal(event)"
                         class="text-[9px] text-sky-400 mt-2 text-right italic font-sans cursor-pointer hover:underline hover:text-sky-300">
@@ -187,6 +187,50 @@
               <span class="text-[10px] text-gray-500 font-mono">Offset 115</span>
             </div>
             <div class="grid grid-cols-2 gap-1.5 text-[11px]" id="pellet-security-badges"></div>
+          </div>
+
+          <!-- Prévision 7 jours [P10, P50, P90] & Boucle Gravimétrique 12 % (Conteneur uniquement) -->
+          <div data-requires="container" class="pt-2 border-t border-gray-800/80 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-1.5">
+              <span class="text-[11px] font-semibold text-amber-300 flex items-center gap-1.5">
+                📈 Prévision 7 j [P10, P50, P90] &amp; Gravimétrie 12 %
+              </span>
+              <div class="flex items-center gap-1.5">
+                <span id="pellet-tempo-badge"
+                  class="hidden text-[10px] px-2 py-0.5 rounded-full border font-semibold"></span>
+                <span id="pellet-forecast-maturity"
+                  class="text-[10px] px-2 py-0.5 rounded-full bg-indigo-950/80 text-indigo-300 border border-indigo-700/60 font-semibold">Prior physique</span>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 text-[11px]">
+              <div class="bg-gray-950/70 rounded-lg p-2 border border-gray-800">
+                <span class="text-[10px] text-gray-400 block">Ancrage réserve 12 %</span>
+                <span id="pellet-k-intrinsic-val" class="font-bold text-white tabular-nums">k = 1.000</span>
+                <span id="pellet-k-anchor-status" class="text-[10px] text-gray-400 block">En attente d'ancre</span>
+              </div>
+              <div class="bg-gray-950/70 rounded-lg p-2 border border-gray-800">
+                <span class="text-[10px] text-gray-400 block">Rupture palette [P10–P90]</span>
+                <span id="pellet-rupture-band" class="font-bold text-amber-300 tabular-nums">--</span>
+                <span id="pellet-offseason-hint" class="text-[10px] text-emerald-300 hidden block">Achat hors saison conseillé (mai–juil.)</span>
+              </div>
+            </div>
+
+            <div class="bg-gray-950/60 border border-gray-800 rounded-lg p-2">
+              <canvas id="chart-pellet-forecast-7d" height="165"></canvas>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-gray-950/70 border border-gray-800 rounded-lg p-2">
+              <span class="text-gray-300">Chauffage secondaire actif ce jour-là ?</span>
+              <div class="flex items-center gap-1.5">
+                <select id="pellet-sec-override-date"
+                  class="bg-gray-900 border border-gray-700 rounded px-2 py-1 text-[11px] text-white"></select>
+                <button type="button" onclick="markDaySecondaryOverride()"
+                  class="px-2 py-1 rounded bg-amber-800/80 hover:bg-amber-700 text-amber-100 font-semibold cursor-pointer">
+                  Journée sur appoint
+                </button>
+              </div>
+            </div>
           </div>
           <span id="kpi-chr" class="hidden">--</span>
         </div>

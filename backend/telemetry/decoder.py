@@ -5,7 +5,7 @@ import logging
 import time
 from typing import Any
 
-from analytics import calculate_forecast_runway, check_power_stability
+from analytics import calculate_forecast_runway, check_power_stability, get_pellet_batch_state
 from config import (
     NOBIS_ALARMS,
     PELLET_BAG_WEIGHT_KG,
@@ -14,7 +14,13 @@ from config import (
     get_hopper_capacity_kg,
 )
 from database import db_log, get_db, get_settings_dict
+from src.calibration.nobis_calibration import (
+    DEFAULT_IGNITION_FORFAIT_KG,
+    compute_pellet_rate_kg_h,
+    compute_useful_power_w,
+)
 from telemetry.dynamic_engine import (
+    READING_ERROR_VALUE,
     detect_capabilities,
     evaluate_buffer,
     infer_normalized_status_code,
@@ -24,6 +30,13 @@ from telemetry.hub import _comm_status
 
 logger = logging.getLogger("nobis.decoder")
 _DAYS_FR = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"]
+
+GLITCH_BIT_AMBIENT = 1
+GLITCH_BIT_FUMES = 2
+GLITCH_BIT_PROBE_K = 4
+GLITCH_BIT_DEPRESSION = 8
+GLITCH_BIT_DUCT_LEFT = 16
+GLITCH_BIT_DUCT_RIGHT = 32
 
 
 def _is_app_silence_active(settings: dict[str, str]) -> int:
@@ -69,13 +82,13 @@ def compute_stability_deltas(
     state: int,
     p_actual: int,
     p_cmd: int,
-    temp_probe_k: float,
-    dep_pa: float,
+    temp_probe_k: float | None,
+    dep_pa: float | None,
     target_flame: float,
     target_dep: float,
 ) -> tuple[float | None, float | None]:
     """Calcule les écarts lissés sur 30 min (flamme et dépression) si puissance stable et ventilateurs actifs."""
-    if state != 5 or p_actual <= 0:
+    if state != 5 or p_actual <= 0 or temp_probe_k is None or dep_pa is None:
         return None, None
 
     instant_delta = round(temp_probe_k - target_flame, 1)
@@ -235,6 +248,15 @@ def _compute_hopper_level(
     return round(max(0.0, min(100.0, prev_hopper - delta_pct)), 1)
 
 
+def _is_sentinel_32768(raw_val: Any) -> bool:
+    if raw_val is None:
+        return False
+    try:
+        return abs(int(round(float(raw_val)))) == READING_ERROR_VALUE
+    except (ValueError, TypeError):
+        return False
+
+
 def _persist_catalog_from_buffer(
     comm_mode: str,
     regs: dict[str, dict[str, Any]],
@@ -252,7 +274,7 @@ def _persist_catalog_from_buffer(
                 val_to_store = raw_buf.get(off)
             if val_to_store is None and rk == "temp_ambient" and 1 in raw_buf:
                 val_to_store = raw_buf[1]
-            if val_to_store is not None:
+            if val_to_store is not None and not _is_sentinel_32768(val_to_store):
                 conn.execute(
                     "UPDATE registers_catalog SET current_val = ?, updated_at = ? WHERE reg_key = ?",
                     (float(val_to_store), now_str, rk),
@@ -293,24 +315,59 @@ def _apply_dynamic_status_and_alarm(
     return state, alarm_code, alarm_label, status_label
 
 
+def _decode_sensor_value(
+    canon_key: str,
+    raw_offsets: tuple[int, ...],
+    ev: dict[str, dict[str, Any]],
+    register_map: dict[str, dict[str, Any]] | None,
+    raw_buf: dict[int, float],
+    fallback: float | None,
+    scale: float,
+    glitch_bit: int,
+) -> tuple[float | None, int]:
+    """Décode une sonde avec interception stricte de la sentinelle 32768 (0x8000)."""
+    if ev:
+        _, entry = resolve_canonical(canon_key, ev, register_map)
+        if entry is not None:
+            if entry.get("is_glitch"):
+                return None, glitch_bit
+            if entry.get("value") is not None:
+                return float(entry["value"]), 0
+
+    for off in raw_offsets:
+        if off in raw_buf:
+            rv = raw_buf[off]
+            if _is_sentinel_32768(rv):
+                return None, glitch_bit
+            if rv is not None:
+                return round(float(rv) * scale, 1), 0
+
+    return fallback, 0
+
+
 def _resolve_primary_temperatures(
     caps: dict[str, Any],
+    ev: dict[str, dict[str, Any]],
+    register_map: dict[str, dict[str, Any]] | None,
     dyn_fn,
     raw_buf: dict[int, float],
     prev: dict[str, Any],
     r_val: dict[str, float],
-) -> tuple[float, float]:
-    """Résout température principale et consigne (air ambiant ou eau chaudière Hydro)."""
+) -> tuple[float | None, float, int]:
+    """Résout température principale (avec filtre 32768) et consigne."""
     if caps.get("stove_type") == "hydro":
-        dyn_temp = dyn_fn("temp_water_get")
-        dyn_sp = dyn_fn("temp_water_setpoint")
+        canon_t, canon_sp, offs = "temp_water_get", "temp_water_setpoint", (1,)
     else:
-        dyn_temp = dyn_fn("temp_amb_get")
-        dyn_sp = dyn_fn("temp_amb_setpoint")
-    raw_amb = dyn_temp if dyn_temp is not None else (raw_buf.get(103) if 103 in raw_buf else raw_buf.get(1))
-    temp_amb = float(raw_amb if raw_amb is not None else (prev.get("temp_ambient") or 19.0))
+        canon_t, canon_sp, offs = "temp_amb_get", "temp_amb_setpoint", (103, 1)
+
+    prev_amb = prev.get("temp_ambient")
+    fallback_amb = float(prev_amb) if prev_amb is not None else 19.0
+    temp_amb, glitch_bit = _decode_sensor_value(
+        canon_t, offs, ev, register_map, raw_buf, fallback_amb, 1.0, GLITCH_BIT_AMBIENT
+    )
+    dyn_sp = dyn_fn(canon_sp)
     sp_amb = float(dyn_sp if dyn_sp is not None else raw_buf.get(33122, r_val.get("temp_amb_setpoint", 19.0)))
-    return temp_amb, sp_amb
+    return temp_amb, sp_amb, glitch_bit
 
 
 def decode_hardware_buffer(
@@ -367,10 +424,29 @@ def decode_hardware_buffer(
     popup_pellet_empty = 1 if ((popup_flags & 64) or (dyn_pellet_low is not None and int(round(float(dyn_pellet_low))) == 1)) else 0
     popup_pellet_open = 1 if (popup_flags & 8) else 0
 
-    temp_amb, temp_amb_sp = _resolve_primary_temperatures(caps, _dyn, raw_buf, prev, r_val)
-    temp_fumes = float(_dyn("temp_fumes", raw_buf.get(2, prev.get("temp_fumes") or 25.0)))
-    temp_probe_k = float(_dyn("temp_probe_k", raw_buf.get(0, prev.get("temp_probe_k") or 25.0)))
-    dep_pa = float(_dyn("depression_pa", round(float(raw_buf.get(37, 0.0)) / 10.0, 1)))
+    temp_amb, temp_amb_sp, g_amb = _resolve_primary_temperatures(
+        caps, ev, register_map, _dyn, raw_buf, prev, r_val
+    )
+    temp_fumes, g_fumes = _decode_sensor_value(
+        "temp_fumes", (2,), ev, register_map, raw_buf,
+        float(prev["temp_fumes"]) if prev.get("temp_fumes") is not None else 25.0,
+        1.0, GLITCH_BIT_FUMES,
+    )
+    temp_probe_k, g_probe = _decode_sensor_value(
+        "temp_probe_k", (0,), ev, register_map, raw_buf,
+        float(prev["temp_probe_k"]) if prev.get("temp_probe_k") is not None else 25.0,
+        1.0, GLITCH_BIT_PROBE_K,
+    )
+    dep_pa, g_dep = _decode_sensor_value(
+        "depression_pa", (37,), ev, register_map, raw_buf, 0.0, 0.1, GLITCH_BIT_DEPRESSION
+    )
+    duct_left_temp, g_dl = _decode_sensor_value(
+        "duct_left_temp", (29,), ev, register_map, raw_buf, 0.0, 0.5, GLITCH_BIT_DUCT_LEFT
+    )
+    duct_right_temp, g_dr = _decode_sensor_value(
+        "duct_right_temp", (28,), ev, register_map, raw_buf, 0.0, 0.5, GLITCH_BIT_DUCT_RIGHT
+    )
+    sensor_glitch_mask = g_amb | g_fumes | g_probe | g_dep | g_dl | g_dr
 
     p_cmd = int(round(float(_dyn("power_level", raw_buf.get(33120, r_val.get("power_level", 4))))))
     p_actual = int(round(float(_dyn("real_power", raw_buf.get(11, p_cmd)))))
@@ -396,8 +472,20 @@ def decode_hardware_buffer(
     )
 
     hopper_cap_kg = get_hopper_capacity_kg(settings)
-    rate_kgh = round(0.60 + p_actual * 0.22, 2) if (state in (2, 3, 4, 5, 6) and p_actual > 0) else 0.0
-    consumed_kg = rate_kgh * dt_hours
+    batch_state = get_pellet_batch_state()
+    k_intrinsic = float(batch_state.get("k_intrinsic", 1.0))
+    trim_pellet = float(raw_buf.get(70, r_val.get("trim_pellet_pct", 0.0)))
+    rate_kgh = round(compute_pellet_rate_kg_h(state, p_actual, trim_pellet, k_intrinsic), 3)
+    useful_power_w = compute_useful_power_w(state, p_actual, k_intrinsic, trim_pellet_pct=trim_pellet)
+
+    prev_state = int(prev.get("status_code") if prev.get("status_code") is not None else state)
+    ignition_forfait_kg = (
+        round(DEFAULT_IGNITION_FORFAIT_KG * k_intrinsic, 4)
+        if prev and state == 5 and prev_state in (0, 2, 3, 4, 7, 8, 9)
+        else 0.0
+    )
+    pellet_step_kg = round((rate_kgh * dt_hours) + ignition_forfait_kg, 4)
+    consumed_kg = pellet_step_kg
     dyn_hopper_pct = _dyn("pellet_level_pct")
     if dyn_hopper_pct is not None:
         hopper = round(max(0.0, min(100.0, float(dyn_hopper_pct))), 1)
@@ -427,9 +515,8 @@ def decode_hardware_buffer(
 
     prev_date_str = str(prev.get("timestamp") or "")[:10]
     base_daily_kg = float(prev.get("pellet_daily_kg") or 0.0) if prev_date_str == now_str[:10] else 0.0
-    daily_kg = round(base_daily_kg + consumed_kg, 2)
+    daily_kg = round(base_daily_kg + consumed_kg, 3)
     work_dt_h = dt_hours if state in (2, 3, 4, 5, 6) else 0.0
-    prev_state = int(prev.get("status_code") if prev.get("status_code") is not None else state)
     ignitions = int(prev.get("ignitions_count") or 612) + (1 if state in (2, 3, 4, 5) and prev_state in (0, 8, 9) else 0)
 
     auto_fallback = r_val.get("fun_auto_set", 0) if comm_mode == "simulation" else 0
@@ -500,11 +587,8 @@ def decode_hardware_buffer(
         "temp_amb_setpoint": temp_amb_sp,
         "temp_fumes": temp_fumes,
         "temp_probe_k": temp_probe_k,
-        "temp_board_ntc": None,
         "exhaust_rpm": int(round(float(_dyn("exhaust_rpm", float(raw_buf.get(47, 0.0)) * 10.0)))),
-        "exhaust_target_rpm": None,
         "depression_pa": dep_pa,
-        "flame_light_idx": None,
         "glow_plug_on": 1 if state in (2, 3, 4) else 0,
         "power_level": p_cmd,
         "power_actual": p_actual,
@@ -517,11 +601,11 @@ def decode_hardware_buffer(
         "set_silece_set": _is_app_silence_active(settings),
         "fan_front_speed": fan_front_spd,
         "vent_front_actual": int(round(float(_dyn("vent_front_actual", raw_buf.get(16, 0))))),
-        "duct_left_temp": float(_dyn("duct_left_temp", round(float(raw_buf.get(29, 0.0)) / 2.0, 1))),
+        "duct_left_temp": duct_left_temp,
         "duct_left_setpoint": dl_sp,
         "duct_left_speed": dl_spd,
         "duct_left_actual": int(round(float(_dyn("duct_left_actual", raw_buf.get(32, 0))))),
-        "duct_right_temp": float(_dyn("duct_right_temp", round(float(raw_buf.get(28, 0.0)) / 2.0, 1))),
+        "duct_right_temp": duct_right_temp,
         "duct_right_setpoint": dr_sp,
         "duct_right_speed": dr_spd,
         "duct_right_actual": int(round(float(_dyn("duct_right_actual", raw_buf.get(31, 0))))),
@@ -533,10 +617,9 @@ def decode_hardware_buffer(
         "enable_mask_107": int(raw_buf.get(107, 2)),
         **chrono_fields,
         "stove_clock_str": stove_clock_str,
-        "auger_on_time_s": None,
-        "auger_cycle_s": None,
-        "auger_duty_pct": None,
         "pellet_rate_kgh": rate_kgh,
+        "pellet_step_kg": pellet_step_kg,
+        "useful_power_w": useful_power_w,
         "pellet_hopper_pct": hopper,
         "pellet_daily_kg": daily_kg,
         "trim_pellet_pct": int(r_val.get("trim_pellet_pct", 0)),
@@ -547,6 +630,10 @@ def decode_hardware_buffer(
         "weather_temp_ext": weather["weather_temp_ext"],
         "weather_humidity": weather["weather_humidity"],
         "weather_wind_kmh": weather["weather_wind_kmh"],
+        "weather_gusts_kmh": float(weather.get("weather_gusts_kmh") or 0.0),
+        "weather_solar_wm2": float(weather.get("weather_solar_wm2") or 0.0),
+        "weather_solar_tilted_wm2": float(weather.get("weather_solar_tilted_wm2") or 0.0),
+        "sensor_glitch_mask": sensor_glitch_mask,
         "runway_days_est": runway_days,
         "flame_delta_avg": flame_delta_avg,
         "dep_delta_avg": dep_delta_avg,
@@ -592,6 +679,12 @@ def build_offline_record(
         "weather_temp_ext": weather["weather_temp_ext"],
         "weather_humidity": weather["weather_humidity"],
         "weather_wind_kmh": weather["weather_wind_kmh"],
+        "weather_gusts_kmh": float(weather.get("weather_gusts_kmh") or 0.0),
+        "weather_solar_wm2": float(weather.get("weather_solar_wm2") or 0.0),
+        "weather_solar_tilted_wm2": float(weather.get("weather_solar_tilted_wm2") or 0.0),
+        "pellet_step_kg": 0.0,
+        "useful_power_w": 0.0,
+        "sensor_glitch_mask": 0,
         "runway_days_est": float(prev.get("runway_days_est") or 15.0),
         "flame_delta_avg": None,
         "dep_delta_avg": None,

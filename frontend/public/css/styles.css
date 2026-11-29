@@ -399,6 +399,7 @@ input[type="range"]::-webkit-slider-thumb {
 #tab-pellets.hidden,
 #tab-chrono.hidden,
 #tab-dashboard.hidden,
+#tab-advisor.hidden,
 #tab-plus-teaser.hidden,
 #tab-installer.hidden,
 #triarc-cockpit-card.hidden,
@@ -431,6 +432,7 @@ input[type="range"]::-webkit-slider-thumb {
 
   #tab-chrono,
   #tab-dashboard,
+  #tab-advisor,
   #tab-installer {
     padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px)) !important;
   }

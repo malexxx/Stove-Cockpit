@@ -27,7 +27,7 @@ from database import (
 from services.client_ip import _get_client_ip
 from services.silence_service import get_silence_status
 from services.storage_service import inspect_storage_persistence
-from telemetry import collect_telemetry_cycle, get_comm_status, sse_subscribers
+from telemetry import collect_telemetry_cycle, count_eeprom_writes_today, get_comm_status, sse_subscribers
 
 logger = logging.getLogger("nobis.dashboard")
 router = APIRouter(tags=["Dashboard & SPA"])
@@ -182,11 +182,21 @@ def _register_pwa_icon_routes() -> None:
 _register_pwa_icon_routes()
 
 
+def _read_eeprom_writes_today(mode: str) -> int:
+    conn = get_db(mode)
+    try:
+        return count_eeprom_writes_today(conn)
+    finally:
+        conn.close()
+
+
 @router.get("/health")
+@router.get("/api/health")
 async def healthcheck():
     """Point de contrôle de santé (healthcheck) pour Docker et les sondes de disponibilité."""
     mode = await asyncio.to_thread(get_active_mode)
     storage = await asyncio.to_thread(inspect_storage_persistence)
+    eeprom_writes = await asyncio.to_thread(_read_eeprom_writes_today, mode)
     return {
         "status": "healthy",
         "version": APP_VERSION,
@@ -199,6 +209,7 @@ async def healthcheck():
         "active_db": os.path.basename(MODE_DB_PATHS.get(mode, MODE_DB_PATHS["simulation"])),
         "storage_status": storage["status"],
         "storage_persistent": storage["persistent"],
+        "eeprom_writes_today": eeprom_writes,
         "comm_status": get_comm_status(),
     }
 

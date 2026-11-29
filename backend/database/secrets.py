@@ -11,7 +11,7 @@ from cryptography.fernet import Fernet, InvalidToken
 logger = logging.getLogger("nobis.secrets")
 
 ENC_PREFIX = "enc:v1:"
-SENSITIVE_SETTING_KEYS: frozenset[str] = frozenset({"agua_password", "container_api_token"})
+SENSITIVE_SETTING_KEYS: frozenset[str] = frozenset({"agua_password", "container_api_token", "mqtt_password"})
 
 _key_lock = threading.Lock()
 _cached_fernet: tuple[str, bytes, Fernet] | None = None

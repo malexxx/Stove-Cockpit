@@ -4,11 +4,11 @@ Regroupe le réglage des températures/ventilations/puissances (/api/stove/set),
 les écritures directes de registres, le réapprovisionnement de la trémie et la gestion des lots de pellets.
 """
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, HTTPException, Path
 
-from analytics import get_pellet_batch_state
+from analytics import get_pellet_batch_state, refresh_forecast_cache, save_pellet_batch_state
 from config import PELLET_BAG_WEIGHT_KG, get_hopper_capacity_kg
 from database import db_log, get_active_mode, get_db, get_registers_dict, get_settings_dict, get_sys_db
 from schemas import (
@@ -137,6 +137,62 @@ async def api_stove_set(payload: StoveSetPayload):
     raise HTTPException(status_code=400, detail=f"Type de commande inconnu : {cmd_type}")
 
 
+def _compute_refill_pct(
+    payload: RefillHopperPayload | None,
+    prev_pct: float,
+    hopper_capacity_kg: float,
+) -> float:
+    """Calcule le nouveau pourcentage de remplissage trémie après rechargement."""
+    if payload is None:
+        return 100.0
+    if payload.level_pct is not None:
+        return round(min(100.0, max(0.0, float(payload.level_pct))), 1)
+    if "target_pct" in payload.model_fields_set:
+        return round(min(100.0, max(0.0, float(payload.target_pct))), 1)
+    if "bags_added" in payload.model_fields_set:
+        added_pct = (float(payload.bags_added) * PELLET_BAG_WEIGHT_KG / hopper_capacity_kg) * 100.0
+        return round(min(100.0, prev_pct + added_pct), 1)
+    return round(min(100.0, max(0.0, float(payload.target_pct))), 1)
+
+
+def _record_pellet_refill_event(
+    conn: Any,
+    bags_added: float,
+    new_pct: float,
+    settings: dict[str, str],
+) -> None:
+    """Journalise le rechargement dans pellet_refills et met à jour l'ancre gravimétrique si active."""
+    kg_added_exact = round(float(bags_added) * PELLET_BAG_WEIGHT_KG, 3)
+    if kg_added_exact <= 0.0:
+        return
+    batch_state = get_pellet_batch_state()
+    try:
+        bag_price = float(settings.get("pellet_bag_price_eur", "4.80"))
+    except (ValueError, TypeError):
+        bag_price = None
+    conn.execute(
+        """
+        INSERT INTO pellet_refills (
+            ts_utc, kg_added, bags_count, bag_price_eur, batch_id,
+            is_reserve_anchor, cum_imq_since_anchor, computed_k_obs, notes
+        ) VALUES (?, ?, ?, ?, ?, 0, NULL, NULL, ?)
+        """,
+        (
+            int(datetime.now().timestamp()),
+            kg_added_exact,
+            float(bags_added),
+            bag_price,
+            int(batch_state.get("batch_id") or 1),
+            f"Rechargement +{bags_added:g} sac(s) -> {new_pct}%",
+        ),
+    )
+    if batch_state.get("anchor_active"):
+        batch_state["bags_added_kg_since_anchor"] = round(
+            float(batch_state.get("bags_added_kg_since_anchor") or 0.0) + kg_added_exact, 3
+        )
+        save_pellet_batch_state(batch_state)
+
+
 @router.post("/refill-hopper")
 async def api_refill_hopper(payload: Annotated[RefillHopperPayload | None, Body()] = None):
     """Recharge la trémie en granulés et met à jour le stock disponible."""
@@ -150,24 +206,14 @@ async def api_refill_hopper(payload: Annotated[RefillHopperPayload | None, Body(
         try:
             last_row = conn.execute("SELECT id, pellet_hopper_pct FROM telemetry ORDER BY epoch DESC LIMIT 1").fetchone()
             raw_prev = last_row["pellet_hopper_pct"] if last_row and last_row["pellet_hopper_pct"] is not None else 50.0
-            prev_pct = max(0.0, float(raw_prev))
-            if payload is not None and payload.level_pct is not None:
-                new_pct = round(min(100.0, max(0.0, float(payload.level_pct))), 1)
-            elif payload is not None and "target_pct" in payload.model_fields_set:
-                new_pct = round(min(100.0, max(0.0, float(payload.target_pct))), 1)
-            elif payload is not None and "bags_added" in payload.model_fields_set:
-                added_pct = (float(payload.bags_added) * PELLET_BAG_WEIGHT_KG / hopper_capacity_kg) * 100.0
-                new_pct = round(min(100.0, prev_pct + added_pct), 1)
-            else:
-                req_pct = payload.target_pct if payload is not None else 100.0
-                new_pct = round(min(100.0, max(0.0, float(req_pct))), 1)
-
+            new_pct = _compute_refill_pct(payload, max(0.0, float(raw_prev)), hopper_capacity_kg)
             if last_row:
                 conn.execute(
                     "UPDATE telemetry SET pellet_hopper_pct = ?, popup_pellet_empty = 0, popup_pellet_open = 0 WHERE id = ?",
                     (new_pct, last_row["id"]),
                 )
-                conn.commit()
+            _record_pellet_refill_event(conn, bags_added, new_pct, settings)
+            conn.commit()
         finally:
             conn.close()
 
@@ -206,6 +252,7 @@ async def api_refill_hopper(payload: Annotated[RefillHopperPayload | None, Body(
             if new_last:
                 conn.execute("UPDATE telemetry SET pellet_hopper_pct = ?, popup_pellet_empty = 0, popup_pellet_open = 0 WHERE id = ?", (new_pct, new_last["id"]))
                 conn.commit()
+            refresh_forecast_cache(conn=conn, mode=active_mode)
         finally:
             conn.close()
     latest["pellet_hopper_pct"] = new_pct

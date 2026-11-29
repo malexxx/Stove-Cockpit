@@ -1,8 +1,11 @@
 import unittest
+from analytics import (
+    compute_kaero,
+    compute_siegert_and_exchange,
+    filter_stationary_work_samples,
+)
 from telemetry import (
     calculate_forecast_runway,
-    evaluate_pellet_quality,
-    evaluate_exhaust_quality,
     enrich_telemetry_record,
     check_power_stability,
     clamp_nobis_trim,
@@ -50,105 +53,42 @@ class TestAnalytics(unittest.TestCase):
         runway = calculate_forecast_runway(0.5, weather)
         self.assertGreater(runway, 0.0)
 
-    def test_evaluate_pellet_quality_active_nominal(self):
-        # En travail P4 (cible 430 + 4*40 = 590), sonde flamme à 590°C -> Optimale
-        res = evaluate_pellet_quality(
-            status_code=5,
-            power_actual=4,
-            temp_probe_k=590.0,
-            temp_fumes=180.0,
-            current_trim=0,
-            flame_delta_avg=0.0,
-            stable_minutes=30,
-            power_level=4,
-            fans_active=True,
-        )
-        self.assertEqual(res["status"], "active")
-        self.assertEqual(res["quality_color"], "emerald")
-        self.assertFalse(res["action_needed"])
+    def test_compute_kaero_nominal_and_guards(self):
+        ka = compute_kaero(1741, 3.02, 134.5)
+        self.assertIsNotNone(ka)
+        self.assertGreater(ka, 2000.0)
+        self.assertIsNone(compute_kaero(1741, 3.02, 32768.0))
+        self.assertIsNone(compute_kaero(0, 3.02, 134.5))
+        self.assertIsNone(compute_kaero(1741, 0.05, 134.5))
 
-    def test_evaluate_pellet_quality_natural_convection_security(self):
-        # Ventilateurs coupés (convection naturelle) -> tarage automatique verrouillé par sécurité
-        res = evaluate_pellet_quality(
-            status_code=5,
-            power_actual=4,
-            temp_probe_k=650.0,
-            temp_fumes=210.0,
-            current_trim=0,
-            flame_delta_avg=40.0,
-            stable_minutes=30,
-            power_level=4,
-            fans_active=False,
-        )
-        self.assertEqual(res["status"], "natural_convection")
-        self.assertFalse(res["action_needed"])
-        self.assertIn("convection naturelle", res["explanation"])
+    def test_compute_siegert_and_exchange(self):
+        res = compute_siegert_and_exchange(169.5, 510.0, 20.0, 4)
+        self.assertTrue(res["indicative_no_lambda"])
+        self.assertAlmostEqual(res["delta_t_fumes_c"], 35.0, places=1)
+        self.assertGreater(res["loss_bimschv_pct"], res["loss_dry_pct"])
+        self.assertGreater(res["extra_kg_per_year_est"], 0.0)
+        self.assertGreater(res["extra_eur_per_year_est"], 0.0)
 
-    def test_evaluate_pellet_quality_trim_bounds(self):
-        # Forte dérive thermique (+80°C) -> le tarage doit rester borné à [-5, 5]
-        res = evaluate_pellet_quality(
-            status_code=5,
-            power_actual=4,
-            temp_probe_k=670.0,
-            temp_fumes=200.0,
-            current_trim=-4,
-            flame_delta_avg=80.0,
-            stable_minutes=30,
-            power_level=4,
-            fans_active=True,
-        )
-        self.assertEqual(res["status"], "active")
-        self.assertEqual(res["suggested_trim"], -5)
-
-    def test_evaluate_pellet_quality_stabilizing(self):
-        # Moins de 30 min stables -> status stabilizing
-        res = evaluate_pellet_quality(
-            status_code=5,
-            power_actual=4,
-            temp_probe_k=590.0,
-            temp_fumes=180.0,
-            current_trim=0,
-            flame_delta_avg=None,
-            stable_minutes=12,
-            power_level=4,
-            fans_active=True,
-        )
-        self.assertEqual(res["status"], "stabilizing")
-
-    def test_evaluate_exhaust_quality_nominal(self):
-        # En travail P4 (cible dynamique Nobis = 2.0 + 4*0.25 = 3.0 Pa)
-        res = evaluate_exhaust_quality(
-            status_code=5,
-            power_actual=4,
-            depression_pa=3.0,
-            exhaust_rpm=1750,
-            current_trim=0,
-            dep_delta_avg=0.0,
-            stable_minutes=30,
-            power_level=4,
-            fans_active=True,
-        )
-        self.assertEqual(res["status"], "active")
-        self.assertEqual(res["quality_color"], "emerald")
-        self.assertEqual(res["target_depression_pa"], 3.0)
-        self.assertFalse(res["action_needed"])
-
-    def test_evaluate_exhaust_quality_bounds_clamp(self):
-        # Dépression critique faible (0.8 Pa, sous le seuil AL11) -> tarage extracteur borné à +5%
-        res = evaluate_exhaust_quality(
-            status_code=5,
-            power_actual=4,
-            depression_pa=0.8,
-            exhaust_rpm=1750,
-            current_trim=4,
-            dep_delta_avg=-2.2,
-            stable_minutes=30,
-            power_level=4,
-            fans_active=True,
-        )
-        self.assertEqual(res["status"], "active")
-        self.assertEqual(res["suggested_trim"], 5)
-        self.assertTrue(res["action_needed"])
+    def test_filter_stationary_work_samples_20min_and_glitches(self):
+        base = 1793800000
+        rows = [
+            {
+                "epoch": base + idx * 600,
+                "status_code": 5,
+                "power_actual": 4,
+                "temp_fumes": 32768.0 if idx == 4 else 134.5,
+                "temp_probe_k": 500.0,
+                "temp_ambient": 20.0,
+                "exhaust_rpm": 1741,
+                "depression_pa": 3.02,
+                "sensor_glitch_mask": 1 if idx == 4 else 0,
+                "alarm_code": 0,
+            }
+            for idx in range(5)
+        ]
+        filtered = filter_stationary_work_samples(rows, min_stable_s=1200)
+        self.assertEqual(len(filtered), 2)
+        self.assertEqual(filtered[0]["epoch"], base + 1200)
 
     def test_check_power_stability_fans_security(self):
         import sqlite3

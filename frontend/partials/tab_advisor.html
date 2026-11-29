@@ -1,0 +1,264 @@
+<!-- =================================================================== -->
+<!-- ONGLET COPILOTE / CONSEILS (100 % LECTURE SEULE, CONTENEUR ONLY)   -->
+<!-- =================================================================== -->
+<section id="tab-advisor" data-requires="container" class="hidden space-y-4 sm:space-y-6 pb-8 md:pb-0 max-w-5xl mx-auto">
+
+  <!-- EN-TÊTE + TIROIR DE RÉGLAGES LOGEMENT / APPOINT / NOTIFICATIONS -->
+  <div class="card p-3 sm:p-5 border-t-2 border-t-indigo-500 space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-800 pb-2.5">
+      <div>
+        <div class="flex items-center gap-2">
+          <h2 class="text-sm sm:text-base font-bold text-white">🧠 Copilote Thermique &amp; Conseils Nobis A10</h2>
+          <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-950/80 text-emerald-300 border border-emerald-700/60">
+            100 % Lecture seule
+          </span>
+        </div>
+        <p class="text-[11px] text-gray-400">
+          Recommandations physiques sur sondes 1 °C (round) sans écriture automatique sur la carte Micronova.
+        </p>
+      </div>
+      <button type="button" onclick="toggleAdvisorSettingsDrawer()"
+        class="px-3 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-indigo-200 border border-indigo-700/50 text-xs font-semibold cursor-pointer">
+        ⚙️ Profil logement &amp; appoint
+      </button>
+    </div>
+
+    <!-- Tiroir de configuration éditable -->
+    <div id="advisor-settings-drawer" class="hidden bg-gray-950/80 border border-gray-800 rounded-xl p-3 sm:p-4 space-y-4 text-xs">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <!-- Profil Logement -->
+        <div class="space-y-2.5">
+          <h3 class="text-xs font-bold text-sky-300">🏠 Profil logement (défaut Plein Sud / round 1 °C)</h3>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="space-y-1">
+              <span class="text-[10px] text-gray-400 block">Azimut façade (°)</span>
+              <input id="adv-hp-azimuth" type="number" min="-180" max="180" value="0"
+                class="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1 text-xs text-white" />
+            </label>
+            <label class="space-y-1">
+              <span class="text-[10px] text-gray-400 block">Mode sondes T°</span>
+              <select id="adv-hp-sensor-mode" class="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1 text-xs text-white">
+                <option value="round">Arrondi 1 °C (round)</option>
+                <option value="floor">Troncature 1 °C (floor)</option>
+                <option value="schmitt">Hystérésis Schmitt</option>
+                <option value="fine">Fine (0,1 °C)</option>
+              </select>
+            </label>
+            <label class="space-y-1">
+              <span class="text-[10px] text-gray-400 block">Ramonages / an</span>
+              <select id="adv-hp-sweeps" class="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1 text-xs text-white">
+                <option value="1">1 / an (Décret 2023-641)</option>
+                <option value="2">2 / an (RSD local)</option>
+              </select>
+            </label>
+            <label class="flex items-center gap-2 pt-4 cursor-pointer">
+              <input id="adv-hp-tempo" type="checkbox" class="rounded bg-gray-900 border-gray-700" />
+              <span class="text-xs text-gray-200">Contrat EDF Tempo</span>
+            </label>
+          </div>
+          <button type="button" onclick="saveAdvisorHouseProfile()"
+            class="px-3 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-600 text-white text-xs font-semibold cursor-pointer">
+            💾 Enregistrer logement
+          </button>
+        </div>
+
+        <!-- Profil Chauffage Secondaire -->
+        <div class="space-y-2.5">
+          <h3 class="text-xs font-bold text-amber-300">🔥 Chauffage secondaire (défaut Gaz condensation 92 % PCS)</h3>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="space-y-1">
+              <span class="text-[10px] text-gray-400 block">Énergie appoint</span>
+              <select id="adv-sec-energy" class="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1 text-xs text-white">
+                <option value="gas">Gaz naturel (condensation 92 %)</option>
+                <option value="oil">Fioul</option>
+                <option value="pac">Pompe à chaleur (PAC)</option>
+                <option value="electric">Électrique direct</option>
+                <option value="none">Aucun</option>
+              </select>
+            </label>
+            <label class="space-y-1">
+              <span class="text-[10px] text-gray-400 block">Sous-type / Courbe</span>
+              <select id="adv-sec-subtype" class="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1 text-xs text-white">
+                <option value="condensing_92_pcs">Gaz condensation 92 % PCS</option>
+                <option value="standard_76_pcs">Gaz standard 76 % PCS</option>
+                <option value="condensing_93">Fioul condensation 93 %</option>
+                <option value="low_temp_86">Fioul basse temp. 86 %</option>
+                <option value="air_water_35">PAC Air-Eau 35 °C (PC)</option>
+                <option value="air_air">PAC Air-Air</option>
+                <option value="air_water_55">PAC Air-Eau 55 °C (Rad.)</option>
+              </select>
+            </label>
+            <label class="space-y-1">
+              <span class="text-[10px] text-gray-400 block">Contrat / Tarif</span>
+              <select id="adv-sec-tariff" class="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1 text-xs text-white">
+                <option value="cre_prvg">CRE Prix Repère Gaz</option>
+                <option value="base">TRV Élec Base</option>
+                <option value="hphc">TRV Élec HP/HC</option>
+                <option value="tempo">EDF Tempo</option>
+              </select>
+            </label>
+            <label class="space-y-1">
+              <span class="text-[10px] text-gray-400 block">Tarif (€/kWh ou €/L)</span>
+              <input id="adv-sec-price" type="number" step="0.0001" min="0" max="10" value="0.1690"
+                class="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1 text-xs text-white" />
+            </label>
+            <label class="space-y-1">
+              <span class="text-[10px] text-gray-400 block">Réduit nocturne T_sec (°C)</span>
+              <input id="adv-sec-setback" type="number" step="0.5" min="5" max="25" value="17.0"
+                class="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1 text-xs text-white" />
+            </label>
+            <label class="space-y-1">
+              <span class="text-[10px] text-gray-400 block">Couverture</span>
+              <select id="adv-sec-scope" class="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1 text-xs text-white">
+                <option value="shared">Zones partagées</option>
+                <option value="whole_house">Toute la maison</option>
+                <option value="unconnected_rooms">Pièces isolées</option>
+                <option value="none">Aucune</option>
+              </select>
+            </label>
+          </div>
+          <button type="button" onclick="saveAdvisorSecondaryHeating()"
+            class="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-600 text-white text-xs font-semibold cursor-pointer">
+            💾 Enregistrer appoint
+          </button>
+        </div>
+      </div>
+
+      <!-- Interrupteurs notifications Push par catégorie -->
+      <div class="border-t border-gray-800 pt-3 space-y-2">
+        <div class="flex items-center justify-between">
+          <h4 class="text-xs font-bold text-gray-200">🔔 Routage Push par catégorie (vs Fil UI seul)</h4>
+          <button type="button" onclick="saveAdvisorNotifications()"
+            class="px-2.5 py-1 rounded bg-indigo-700 hover:bg-indigo-600 text-white text-[11px] font-semibold cursor-pointer">
+            💾 Enregistrer notifications
+          </button>
+        </div>
+        <div id="adv-notif-prefs-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-[11px]"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- BLOC 1 : FIL PRIORITAIRE « À FAIRE AUJOURD'HUI / CETTE SEMAINE » -->
+  <div class="card p-3 sm:p-5 space-y-3">
+    <div class="flex items-center justify-between border-b border-gray-800 pb-2">
+      <h3 class="text-xs sm:text-sm font-bold text-white">📌 Bloc 1 — À faire aujourd'hui / cette semaine</h3>
+      <span class="text-[10px] text-gray-400">Suivi avant / après 14 j</span>
+    </div>
+    <div id="advisor-cards-list" class="space-y-2 text-xs text-gray-300">
+      <div class="text-gray-400">Chargement des cartes conseil...</div>
+    </div>
+  </div>
+
+  <!-- BLOC 2 & BLOC 3 -->
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+    <!-- BLOC 2 : ATELIER CONSEILLER CHRONO & SIMULATEUR WHAT-IF -->
+    <div class="card p-3 sm:p-5 space-y-3">
+      <h3 class="text-xs sm:text-sm font-bold text-white border-b border-gray-800 pb-2">
+        🕒 Bloc 2 — Audit Chrono &amp; Simulateur « Et si… »
+      </h3>
+      <div id="advisor-chrono-audit-box" class="text-xs text-gray-300 space-y-2">
+        <div class="text-gray-400">Audit des programmes Chrono P1..P4 prêt.</div>
+      </div>
+      <div class="border-t border-gray-800 pt-2.5 space-y-2 text-xs">
+        <div class="font-semibold text-gray-200">🎛️ Simulation « Et si… » (100 % lecture seule)</div>
+        <div class="grid grid-cols-3 gap-2">
+          <label class="space-y-1">
+            <span class="text-[10px] text-gray-400 block">Consigne (°C)</span>
+            <input id="adv-wi-delta" type="number" step="0.5" min="-5" max="5" value="0"
+              class="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1 text-xs text-white" />
+          </label>
+          <label class="space-y-1">
+            <span class="text-[10px] text-gray-400 block">Stratégie</span>
+            <select id="adv-wi-mode" class="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1 text-xs text-white">
+              <option value="chrono">Chrono 2 plages</option>
+              <option value="p0_continuous">P0 continu</option>
+              <option value="comfort_clima">Comfort Clima</option>
+            </select>
+          </label>
+          <label class="space-y-1">
+            <span class="text-[10px] text-gray-400 block">Ventilation</span>
+            <select id="adv-wi-fan" class="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1 text-xs text-white">
+              <option value="8">PS (Auto)</option>
+              <option value="0">0 (Convection)</option>
+              <option value="4">Manuelle 4</option>
+            </select>
+          </label>
+        </div>
+        <button type="button" onclick="runAdvisorWhatIf()"
+          class="px-3 py-1 rounded bg-indigo-700 hover:bg-indigo-600 text-white text-[11px] font-semibold cursor-pointer">
+          ⚡ Simuler l'impact
+        </button>
+        <div id="advisor-whatif-results" class="text-[11px] text-gray-300"></div>
+      </div>
+    </div>
+
+    <!-- BLOC 3 : ÉQUILIBRAGE 3 ZONES & FICHES MENUS NOBIS A10 -->
+    <div class="card p-3 sm:p-5 space-y-3">
+      <div class="flex items-center justify-between gap-2 border-b border-gray-800 pb-2">
+        <h3 class="text-xs sm:text-sm font-bold text-white">
+          🌡️ Bloc 3 — Équilibrage 3 zones, Inertie 2R2C &amp; Menus Nobis A10
+        </h3>
+        <button type="button" onclick="triggerAdvisorThermalRecalibrate()"
+          class="px-2 py-1 rounded bg-sky-900/70 hover:bg-sky-800 text-sky-200 border border-sky-700/60 text-[10px] font-semibold cursor-pointer">
+          🔄 Recalibrer 2R2C
+        </button>
+      </div>
+      <div id="advisor-zones-box" class="text-xs text-gray-300 space-y-2"></div>
+      <div id="advisor-menu-guides-box" class="space-y-1.5 text-[11px]"></div>
+    </div>
+  </div>
+
+  <!-- BLOC 4 : ARBITRAGE ÉNERGIE SECONDAIRE, LOTS & CARNET LÉGAL -->
+  <div class="card p-3 sm:p-5 space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-800 pb-2">
+      <h3 class="text-xs sm:text-sm font-bold text-white">
+        ⚖️ Bloc 4 — Arbitrage Gaz/Secondaire, Lots &amp; Carnet légal unifié
+      </h3>
+      <span id="advisor-tempo-pill" class="text-[10px] px-2 py-0.5 rounded-full bg-gray-800 text-gray-300 border border-gray-700">Tempo : --</span>
+    </div>
+
+    <div id="advisor-energy-legal-box" class="space-y-4 text-xs text-gray-300">
+      <div class="text-gray-400">Chargement de l'arbitrage énergétique et du carnet légal...</div>
+    </div>
+
+    <!-- Formulaire rapide Carnet Légal (maintenance_events) -->
+    <form onsubmit="addAdvisorMaintenanceEvent(event)"
+      class="bg-gray-950/70 border border-gray-800 rounded-xl p-3 space-y-2.5 text-xs">
+      <div class="font-semibold text-gray-200">📝 Ajouter un entretien ou ramonage officiel</div>
+      <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+        <select id="adv-maint-scope" class="bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-xs text-white">
+          <option value="stove">Poêle Nobis A10</option>
+          <option value="secondary">Chauffage secondaire</option>
+        </select>
+        <select id="adv-maint-type" class="bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-xs text-white">
+          <option value="sweep">Ramonage mécanique (Décret 2023-641)</option>
+          <option value="annual_service">Entretien annuel (poêle / chaudière)</option>
+          <option value="pac_service">Entretien PAC 2 ans (Décret 2020-912)</option>
+          <option value="exchanger">Nettoyage échangeur / tirettes</option>
+          <option value="brazier">Entretien brasier</option>
+        </select>
+        <input id="adv-maint-pro" type="text" maxlength="120" placeholder="Entreprise / ramoneur"
+          class="bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-xs text-white" />
+        <input id="adv-maint-cert" type="text" maxlength="120" placeholder="N° attestation / certificat"
+          class="bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-xs text-white" />
+      </div>
+      <button type="submit"
+        class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold cursor-pointer">
+        ➕ Enregistrer dans le carnet légal
+      </button>
+    </form>
+  </div>
+
+  <!-- BLOC 5 : SUPERVISION PRÉDICTIVE, K_AERO & MATRICE AL02..AL18 -->
+  <div class="card p-3 sm:p-5 space-y-3 border-t-2 border-t-emerald-500">
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-800 pb-2">
+      <h3 class="text-xs sm:text-sm font-bold text-white">
+        🛡️ Bloc 5 — Supervision prédictive K_aero, Siegert &amp; Précurseurs AL02..AL18
+      </h3>
+      <span id="advisor-health-pill" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-gray-800 text-gray-300 border border-gray-700">État : --</span>
+    </div>
+    <div id="advisor-health-box" class="space-y-3 text-xs text-gray-300">
+      <div class="text-gray-400">Chargement de la supervision prédictive coaxiale...</div>
+    </div>
+  </div>
+</section>

@@ -726,6 +726,11 @@ def _compute_changed_requirements(stage_req: str, image_req: str) -> list[str]:
     return [line for line in _parse_requirement_lines(stage_req) if line not in image_lines]
 
 
+_SAFE_PIP_REQ_RE = re.compile(
+    r"^[A-Za-z0-9][A-Za-z0-9._\[\]-]*(?:\s*[<>=!~]=?\s*[A-Za-z0-9.*+-]+(?:\s*,\s*[<>=!~]=?\s*[A-Za-z0-9.*+-]+)*)?$"
+)
+
+
 def _sync_python_dependencies_if_needed(stage_dir: str, image_dir: str) -> list[str]:
     changed = _compute_changed_requirements(
         os.path.join(stage_dir, "requirements.txt"),
@@ -733,6 +738,9 @@ def _sync_python_dependencies_if_needed(stage_dir: str, image_dir: str) -> list[
     )
     if not changed:
         return []
+    for req in changed:
+        if not _SAFE_PIP_REQ_RE.fullmatch(req):
+            raise ValueError(f"Spécification pip non autorisée (sécurité CWE-88) : {req!r}")
     pydeps_dir = os.path.join(stage_dir, "pydeps")
     os.makedirs(pydeps_dir, exist_ok=True)
     cmd = [
@@ -744,6 +752,7 @@ def _sync_python_dependencies_if_needed(stage_dir: str, image_dir: str) -> list[
         "--disable-pip-version-check",
         "--target",
         pydeps_dir,
+        "--",
         *changed,
     ]
     res = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
