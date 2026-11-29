@@ -248,6 +248,127 @@ describe("ProviderManager", () => {
     expect(pmMixed.prefs.agua_email).toBe("docker@example.com");
     expect(pmMixed.prefs.weather_city).toBe("Grenoble"); // Préservée
     reqMixed.mockRestore();
+
+    // 4. Conflit : téléphone ET conteneur configurés différemment -> le conteneur gagne sur Cloud, Météo et préférences UI
+    const pmConflict = new ProviderManager();
+    pmConflict.prefs = {
+      app_mode: "container",
+      container_url: "http://192.168.1.50:8080",
+      container_api_token: tok,
+      agua_brand: "nobis",
+      agua_email: "alice-phone@example.com",
+      agua_password: "alice-password",
+      weather_city: "Bordeaux (33000)",
+      weather_lat: "44.8378",
+      weather_lon: "-0.5792",
+      duct_left_name: "Salon",
+      cockpit_ui_mode: "bento",
+      pellet_bag_price_eur: "5.2",
+    };
+    pmConflict.container.configure(pmConflict.prefs.container_url, tok);
+    let conflictImportCalled = false;
+    const conflictExportEnv = await encryptCredEnvelope({
+      agua_brand: "piazzetta",
+      agua_email: "docker-master@example.com",
+      agua_password: "docker-master-password",
+      weather_city: "Annecy",
+      weather_lat: "45.8992",
+      weather_lon: "6.1294",
+    }, tok, "");
+    const reqConflict = vi.spyOn(pmConflict.container, "request").mockImplementation(async (path) => {
+      if (path === "/api/latest") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            settings: {
+              setup_completed: "1",
+              agua_brand: "piazzetta",
+              agua_email: "docker-master@example.com",
+              agua_password: "********",
+              weather_city: "Annecy",
+              weather_lat: "45.8992",
+              weather_lon: "6.1294",
+              duct_left_name: "Couloir",
+              cockpit_ui_mode: "thermostat",
+              pellet_bag_price_eur: "6.4",
+            },
+          }),
+        };
+      }
+      if (path === "/api/system/cloud-credentials/import") {
+        conflictImportCalled = true;
+        return { ok: true, status: 200, json: async () => ({ status: "ok" }) };
+      }
+      if (path === "/api/system/cloud-credentials/export") {
+        return { ok: true, status: 200, json: async () => ({ status: "ok", envelope: conflictExportEnv }) };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    });
+    const res4 = await pmConflict.syncCloudAndWeatherBidirectional();
+    expect(conflictImportCalled).toBe(false);
+    expect(res4).toEqual({ pushedCloud: false, pushedWeather: false, pulledCloud: true, pulledWeather: true });
+    expect(pmConflict.prefs.agua_brand).toBe("piazzetta");
+    expect(pmConflict.prefs.agua_email).toBe("docker-master@example.com");
+    expect(pmConflict.prefs.agua_password).toBe("docker-master-password");
+    expect(pmConflict.prefs.weather_city).toBe("Annecy");
+    expect(pmConflict.prefs.duct_left_name).toBe("Couloir");
+    expect(pmConflict.prefs.cockpit_ui_mode).toBe("thermostat");
+    expect(pmConflict.prefs.pellet_bag_price_eur).toBe("6.4");
+    reqConflict.mockRestore();
+
+    // 5. Conteneur neuf (setup_completed: "0") -> téléphone pousse aussi ses préférences UI & pellets
+    const pmFresh = new ProviderManager();
+    pmFresh.prefs = {
+      app_mode: "container",
+      container_url: "http://192.168.1.50:8080",
+      container_api_token: tok,
+      agua_brand: "nobis",
+      agua_email: "phone@example.com",
+      agua_password: "phone-password",
+      weather_city: "Lyon",
+      weather_lat: "45.7640",
+      weather_lon: "4.8357",
+      duct_left_name: "Salle",
+      cockpit_ui_mode: "bento",
+      pellet_bag_price_eur: "5.90",
+    };
+    pmFresh.container.configure(pmFresh.prefs.container_url, tok);
+    let freshPushBody = null;
+    const reqFresh = vi.spyOn(pmFresh.container, "request").mockImplementation(async (path, opts) => {
+      if (path === "/api/latest") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            settings: {
+              setup_completed: "0",
+              agua_email: "",
+              agua_password: "",
+              weather_city: "",
+              weather_lat: "",
+              weather_lon: "",
+              duct_left_name: "SX",
+              cockpit_ui_mode: "triarc",
+              pellet_bag_price_eur: "",
+            },
+          }),
+        };
+      }
+      if (path === "/api/system/cloud-credentials/import") {
+        freshPushBody = opts.body;
+        return { ok: true, status: 200, json: async () => ({ status: "ok", comm_mode: "agua_cloud" }) };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    });
+    const res5 = await pmFresh.syncCloudAndWeatherBidirectional();
+    expect(res5).toEqual({ pushedCloud: true, pushedWeather: true, pulledCloud: false, pulledWeather: false });
+    const freshImported = await decryptCredEnvelope(freshPushBody.envelope, tok, "");
+    expect(freshImported.duct_left_name).toBe("Salle");
+    expect(freshImported.cockpit_ui_mode).toBe("bento");
+    expect(freshImported.pellet_bag_price_eur).toBe("5.90");
+    expect(pmFresh.prefs.duct_left_name).toBe("Salle");
+    reqFresh.mockRestore();
   });
 
   it("ne contacte jamais le Cloud directement depuis le smartphone lorsque le conteneur est disponible", async () => {

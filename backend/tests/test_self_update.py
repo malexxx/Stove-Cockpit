@@ -844,3 +844,134 @@ class TestSelfUpdateSystem(BugBountyTestCase):
             self.assertIn("/js/core/ui_core.js?v=v3.0.1-abcdef1", rendered)
             self.assertIn("./assets/index-DzJVUf1h.js", rendered)
             self.assertNotIn("./assets/index-DzJVUf1h.js?v=", rendered)
+
+    def test_next_channel_docker_version_and_no_releases_downgrade(self):
+        from services.update_service import VALID_CHANNELS, _compute_update_available
+
+        self.assertIn("next", VALID_CHANNELS)
+        with patch.dict(os.environ, {"DOCKER_VERSION": "next", "NOBIS_ACTIVE_RELEASE_ID": ""}, clear=False):
+            self.assertEqual(config._resolve_docker_version("2.0.2"), "v2.0.2-next")
+            self.assertEqual(config._resolve_app_version("2.0.2"), "2.0.2")
+
+        with (
+            patch.dict(os.environ, {"NOBIS_UPDATE_CHANNEL": "", "DOCKER_VERSION": "v2.0.2-next"}, clear=False),
+            patch("services.update_service.get_settings_dict", return_value={}),
+        ):
+            prefs = get_update_settings()
+            self.assertEqual(prefs["channel"], "next")
+
+        avail, note = _compute_update_available(
+            "releases",
+            "f" * 40,
+            "0.1.0",
+            "2.0.2",
+            "a" * 40,
+            {"active_release": None},
+            supervisor_active=True,
+        )
+        self.assertFalse(avail)
+        self.assertIn("antérieure", note)
+
+        # Bascule bidirectionnelle main <-> next
+        avail_to_next, _ = _compute_update_available(
+            "next",
+            "b" * 40,
+            "2.0.2",
+            "0.1.0",
+            "a" * 40,
+            {"active_release": None},
+            supervisor_active=True,
+        )
+        self.assertTrue(avail_to_next)
+
+        avail_back_to_main, _ = _compute_update_available(
+            "main",
+            "c" * 40,
+            "2.0.1",
+            "2.0.2",
+            "b" * 40,
+            {"active_release": {"id": "v2.0.2-bbbbbbb", "sha": "b" * 40}},
+            supervisor_active=True,
+        )
+        self.assertTrue(avail_back_to_main)
+
+    def test_frontend_dist_url_guards_stale_release_and_supports_branch_prerelease(self):
+        from services.update_service import _fetch_latest_release_frontend_dist_url
+
+        exp_sha = "b" * 40
+
+        class _FakeFeClient:
+            async def get(self, url: str, **_kwargs):
+                if url.endswith("/releases/tags/next-prerelease"):
+                    return _FakeResp(
+                        200,
+                        json_data={
+                            "tag_name": "next-prerelease",
+                            "target_commitish": exp_sha,
+                            "assets": [
+                                {
+                                    "name": "frontend-dist.tar.gz",
+                                    "browser_download_url": "https://github.com/malexxx/Stove-Cockpit/releases/download/next-prerelease/frontend-dist.tar.gz",
+                                }
+                            ],
+                        },
+                    )
+                if url.endswith("/releases/latest"):
+                    return _FakeResp(
+                        200,
+                        json_data={
+                            "tag_name": "v0.1.0",
+                            "assets": [
+                                {
+                                    "name": "frontend-dist.tar.gz",
+                                    "browser_download_url": "https://github.com/malexxx/Stove-Cockpit/releases/download/v0.1.0/frontend-dist.tar.gz",
+                                }
+                            ],
+                        },
+                    )
+                return _FakeResp(404, json_data={})
+
+        @asynccontextmanager
+        async def _fake_borrow(timeout: float = 15.0):
+            yield _FakeFeClient()
+
+        with patch("services.update_service.borrow_http_client", _fake_borrow):
+            stale_url = asyncio.run(_fetch_latest_release_frontend_dist_url("malexxx/Stove-Cockpit", min_version="2.0.2"))
+            self.assertEqual(stale_url, "")
+            next_url = asyncio.run(
+                _fetch_latest_release_frontend_dist_url(
+                    "malexxx/Stove-Cockpit",
+                    min_version="2.0.2",
+                    branch="next",
+                    expected_sha=exp_sha,
+                )
+            )
+            self.assertIn("/next-prerelease/frontend-dist.tar.gz", next_url)
+
+    def test_reload_flag_roundtrip_and_post_uvicorn_sigterm_exit_code(self):
+        import signal
+        from services import lifecycle as lc
+        from services.update_bootstrap import EXIT_CODE_RELOAD, consume_reload_requested, mark_reload_requested
+
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertFalse(consume_reload_requested(tmp))
+            mark_reload_requested(tmp)
+            self.assertTrue(consume_reload_requested(tmp))
+            self.assertFalse(consume_reload_requested(tmp))
+
+        def _fake_uvicorn_run(*_args, **_kwargs):
+            lc.request_reload()
+            sigterm_num = getattr(signal, "SIGTERM", None)
+            if sigterm_num is not None and hasattr(signal, "raise_signal"):
+                signal.raise_signal(sigterm_num)
+
+        lc.reset_reload_requested()
+        with (
+            patch("uvicorn.run", _fake_uvicorn_run),
+            patch("database.init_all_databases"),
+            patch("services.api_token_service.get_or_create_api_token"),
+        ):
+            with self.assertRaises(SystemExit) as cm:
+                server_mod._run_server(["--host", "127.0.0.1", "--port", "8080"])
+            self.assertEqual(cm.exception.code, EXIT_CODE_RELOAD)
+        lc.reset_reload_requested()

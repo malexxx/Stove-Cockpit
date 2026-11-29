@@ -75,6 +75,8 @@ def default_update_state() -> dict[str, Any]:
         "last_error": None,
         "last_rollback": None,
         "last_notified_sha": "",
+        "reload_requested": False,
+        "reload_requested_at": "",
     }
 
 
@@ -303,3 +305,27 @@ def rollback_after_boot_failure(
     )
     write_update_state(data_dir, state)
     return state
+
+
+def is_running_in_container() -> bool:
+    """Indique si le processus s'exécute dans un conteneur Docker ou OCI."""
+    return os.path.exists("/.dockerenv") or os.path.exists("/run/.containerenv")
+
+
+def mark_reload_requested(data_dir: str) -> None:
+    """Enregistre dans update/state.json qu'une relance interne est attendue par le superviseur."""
+    state = read_update_state(data_dir)
+    state["reload_requested"] = True
+    state["reload_requested_at"] = _utc_now_iso()
+    write_update_state(data_dir, state)
+
+
+def consume_reload_requested(data_dir: str) -> bool:
+    """Consomme et efface le drapeau persistant de relance interne, s'il était positionné."""
+    state = read_update_state(data_dir)
+    if not state.get("reload_requested"):
+        return False
+    state.pop("reload_requested", None)
+    state.pop("reload_requested_at", None)
+    write_update_state(data_dir, state)
+    return True

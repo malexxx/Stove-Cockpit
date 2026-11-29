@@ -123,12 +123,16 @@ def _resolve_docker_version(app_version: str) -> str:
     env_dv = os.environ.get("DOCKER_VERSION", "").strip()
     if not env_dv:
         return default_dv
+    if env_dv.lower() == "next":
+        return f"{default_dv}-next"
+    if env_dv.lower() in ("main", "latest"):
+        return default_dv
     if not os.environ.get("NOBIS_ACTIVE_RELEASE_ID", "").strip() and _ver_lt(env_dv, app_version):
         return default_dv
     return env_dv
 
 
-APP_VERSION: str = _resolve_app_version("2.0.2")
+APP_VERSION: str = _resolve_app_version("2.0.3")
 DOCKER_VERSION: str = _resolve_docker_version(APP_VERSION)
 
 SYSTEM_DB_PATH = os.path.join(DATA_DIR, "nobis_a10_system.db")

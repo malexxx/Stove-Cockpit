@@ -22,12 +22,15 @@ from services.update_bootstrap import (
     MIN_HEALTHY_UPTIME_S,
     build_child_env,
     compare_versions,
+    consume_reload_requested,
+    is_running_in_container,
+    parse_semver_tuple,
     read_update_state,
     resolve_boot_target,
     rollback_after_boot_failure,
 )
 
-IMAGE_CODE_VERSION = "2.0.2"
+IMAGE_CODE_VERSION = "2.0.3"
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger("nobis.server")
@@ -52,7 +55,7 @@ def parse_args(argv=None) -> argparse.Namespace:
 def should_run_supervisor() -> bool:
     """Indique si server.py doit démarrer la boucle superviseur (Docker parent uniquement)."""
     return (
-        os.path.exists("/.dockerenv")
+        is_running_in_container()
         and os.environ.get("NOBIS_SUPERVISOR_CHILD") != "1"
         and os.environ.get("NOBIS_DISABLE_SUPERVISOR") != "1"
         and not sys.platform.startswith("win")
@@ -94,7 +97,11 @@ def _run_supervisor_loop(argv: list[str]) -> int:
     env_app_ver = os.environ.get("APP_VERSION", "").strip()
     image_version = (
         env_app_ver
-        if (env_app_ver and compare_versions(env_app_ver, IMAGE_CODE_VERSION) >= 0)
+        if (
+            env_app_ver
+            and parse_semver_tuple(env_app_ver) != (0,)
+            and compare_versions(env_app_ver, IMAGE_CODE_VERSION) >= 0
+        )
         else IMAGE_CODE_VERSION
     )
     image_commit = os.environ.get("NOBIS_IMAGE_COMMIT", "").strip()
@@ -135,11 +142,12 @@ def _run_supervisor_loop(argv: list[str]) -> int:
         rc = proc.wait()
         state["proc"] = None
         uptime_s = time.monotonic() - started_at
+        reload_flagged = consume_reload_requested(data_dir)
 
         if state["stop_requested"]:
             return 0 if rc in (0, -15, 143) else rc
-        if rc == EXIT_CODE_RELOAD:
-            logger.info("Superviseur : rechargement interne demandé (code %d).", EXIT_CODE_RELOAD)
+        if rc == EXIT_CODE_RELOAD or reload_flagged:
+            logger.info("Superviseur : rechargement interne demandé (rc=%d, flag=%s).", rc, reload_flagged)
             continue
         if _should_auto_rollback(data_dir, target, rc, uptime_s):
             failed_id = str(rel_info.get("id") or "unknown")
@@ -185,6 +193,21 @@ def _run_server(argv=None) -> None:
     }
 
     logger.info("Démarrage Stove Cockpit Server en HTTP sur http://%s:%d", args.host, args.port)
+    sigterm_num = getattr(signal, "SIGTERM", None)
+    prev_sigterm = signal.getsignal(sigterm_num) if sigterm_num is not None else None
+
+    def _on_post_uvicorn_sigterm(signum, _frame):
+        if is_reload_requested():
+            reset_reload_requested()
+            sys.exit(EXIT_CODE_RELOAD)
+        fallback = prev_sigterm if callable(prev_sigterm) else signal.SIG_DFL
+        signal.signal(signum, fallback)
+        if hasattr(signal, "raise_signal"):
+            signal.raise_signal(signum)
+
+    if sigterm_num is not None:
+        signal.signal(sigterm_num, _on_post_uvicorn_sigterm)
+
     uvicorn.run("main:app", **kwargs)
     if is_reload_requested():
         reset_reload_requested()

@@ -3,8 +3,8 @@
 <!-- =================================================================== -->
 <section id="tab-pellets" class="hidden space-y-4 sm:space-y-6 pb-8 md:pb-0">
   <div class="max-w-xl mx-auto">
-    <div class="card p-3 sm:p-5 space-y-2.5 sm:space-y-4 border-t-2 border-t-[#96562c] flex flex-col justify-between">
-      <div class="space-y-2.5 sm:space-y-4">
+    <div class="card p-2.5 sm:p-5 space-y-2 sm:space-y-4 border-t-2 border-t-[#96562c] flex flex-col justify-between">
+      <div class="space-y-2 sm:space-y-4">
         <h3
           class="text-sm sm:text-base font-bold text-white border-b border-gray-800 pb-1.5 sm:pb-2 flex items-center justify-between">
           <span class="flex items-center gap-1.5 cursor-help"
@@ -16,7 +16,7 @@
         </h3>
 
         <!-- Section Trémie -->
-        <div class="bg-gray-900/80 border border-gray-800 rounded-xl p-2.5 sm:p-3.5 space-y-2 sm:space-y-2.5">
+        <div class="bg-gray-900/80 border border-gray-800 rounded-xl p-2 sm:p-3.5 space-y-1.5 sm:space-y-2.5">
           <div class="flex flex-wrap items-center justify-between gap-1.5">
             <span class="text-xs text-[#e8b693] font-semibold flex items-center gap-1">
               🪵 Trémie &amp; Stock
@@ -57,7 +57,7 @@
 
           <!-- Jauge % et Autonomie -->
           <div class="flex items-baseline justify-between">
-            <div class="text-2xl sm:text-3xl font-black text-[#e09f67] tabular-nums">
+            <div class="text-xl sm:text-3xl font-black text-[#e09f67] tabular-nums">
               <span id="kpi-hop">--</span> <span id="kpi-hop-unit" class="text-lg font-bold text-[#b46534]">%</span>
             </div>
             <span class="text-xs text-[#d4976a] font-semibold tabular-nums" id="kpi-hop-autonomy">~--h</span>
@@ -86,7 +86,7 @@
               <span class="font-bold text-[#e09f67]"><b id="kpi-bags-stock">-- sacs</b></span>
             </div>
             <!-- Cadre fusionné : Consommation J, 7J et 30J (Poids & Coût) -->
-            <div class="bg-gray-950/70 rounded-lg p-2 sm:p-2.5 border border-gray-800 col-span-2">
+            <div class="bg-gray-950/70 rounded-lg p-1.5 sm:p-2.5 border border-gray-800 col-span-2">
               <div class="grid grid-cols-3 divide-x divide-gray-800/80 text-center">
                 <div class="px-1">
                   <span class="text-[10px] font-semibold text-gray-400 block">J</span>
@@ -121,7 +121,7 @@
 
           <!-- Prédiction Météo & Date Rupture Stock (DJU 14 jours) -->
           <div
-            class="bg-gray-950/70 border border-gray-800/90 rounded-lg p-2 sm:p-2.5 flex items-center justify-between gap-2 text-xs cursor-help relative group/dju-pellet"
+            class="bg-gray-950/70 border border-gray-800/90 rounded-lg p-1.5 sm:p-2.5 flex items-center justify-between gap-2 text-xs cursor-help relative group/dju-pellet"
             title="Simulation prédictive jour par jour croisant votre stock de granulés avec les prévisions météo réelles Open-Meteo sur 14 jours (Degrés-Jours Unifiés DJU).">
             <div class="flex items-center gap-2 min-w-0">
               <span class="text-base shrink-0">📅</span>
@@ -183,7 +183,7 @@
           </div>
 
           <!-- Sondes & Contacts Physiques Trémie (Trappe & Niveau bas) -->
-          <div class="pt-1.5 sm:pt-2 border-t border-gray-800/80 space-y-1.5">
+          <div class="pt-1 sm:pt-2 border-t border-gray-800/80 space-y-1">
             <div class="text-[11px] text-[#c98a5e] font-semibold flex items-center justify-between cursor-help"
               title="Notice Nobis : État en direct des sondes physiques de la trémie (contacteur microswitch de trappe et capteur niveau bas trémie).">
               <span class="flex items-center gap-1">🪵 Sondes Trappe & Trémie</span>
@@ -192,52 +192,60 @@
             <div class="grid grid-cols-2 gap-1.5 text-[11px]" id="pellet-security-badges"></div>
           </div>
 
-          <!-- Prévision 7 jours [P10, P50, P90] & Boucle Gravimétrique 12 % (Conteneur uniquement) -->
-          <div data-requires="container" class="pt-2 border-t border-gray-800/80 space-y-2.5">
-            <div class="flex flex-wrap items-center justify-between gap-1.5">
-              <span class="text-[11px] font-semibold text-amber-300 flex items-center gap-1.5">
-                <span>📈 Prévision 7 j [P10, P50, P90] &amp; Gravimétrie 12 %</span>
-                <button type="button" onclick="openHelpPopup('pellets_dju_wcp', event)"
-                  class="w-4 h-4 rounded-full bg-amber-950/80 hover:bg-amber-800 text-amber-300 border border-amber-500/40 text-[9px] font-bold flex items-center justify-center transition cursor-pointer"
-                  title="Comprendre k_intrinsic et l'intervalle [P10, P50, P90]" aria-label="Aide Prévision">?</button>
+          <!-- Prévision 7 jours [P10, P50, P90] & Boucle Gravimétrique 12 % (Conteneur uniquement, repliée sur smartphone) -->
+          <details id="pellet-forecast-details" data-requires="container" class="pt-1.5 sm:pt-2 border-t border-gray-800/80 group">
+            <summary class="flex items-center justify-between gap-1.5 cursor-pointer list-none text-[11px] font-semibold text-amber-300 select-none">
+              <span class="flex items-center gap-1 truncate">
+                <span>📈</span>
+                <span class="truncate">Prévision 7 j [P10–P90] &amp; Gravimétrie</span>
               </span>
-              <div class="flex items-center gap-1.5">
+              <span class="flex items-center gap-1.5 shrink-0">
                 <span id="pellet-tempo-badge"
-                  class="hidden text-[10px] px-2 py-0.5 rounded-full border font-semibold"></span>
+                  class="hidden text-[10px] px-1.5 py-0.5 rounded-full border font-semibold"></span>
                 <span id="pellet-forecast-maturity"
-                  class="text-[10px] px-2 py-0.5 rounded-full bg-indigo-950/80 text-indigo-300 border border-indigo-700/60 font-semibold">Prior physique</span>
-              </div>
-            </div>
+                  class="text-[10px] px-1.5 py-0.5 rounded-full bg-indigo-950/80 text-indigo-300 border border-indigo-700/60 font-semibold">Prior physique</span>
+                <span class="text-[10px] text-gray-400 transition-transform group-open:rotate-180">▾</span>
+              </span>
+            </summary>
 
-            <div class="grid grid-cols-2 gap-2 text-[11px]">
-              <div class="bg-gray-950/70 rounded-lg p-2 border border-gray-800">
-                <span class="text-[10px] text-gray-400 block">Ancrage réserve 12 %</span>
-                <span id="pellet-k-intrinsic-val" class="font-bold text-white tabular-nums">k = 1.000</span>
-                <span id="pellet-k-anchor-status" class="text-[10px] text-gray-400 block">En attente d'ancre</span>
+            <div class="pt-2 space-y-2.5">
+              <div class="flex items-center justify-between text-[10px] text-gray-400">
+                <span>Boucle gravimétrique 12 % &amp; intervalle de confiance</span>
+                <button type="button" onclick="openHelpPopup('pellets_dju_wcp', event)"
+                  class="w-4 h-4 rounded-full bg-amber-950/80 hover:bg-amber-800 text-amber-300 border border-amber-500/40 text-[9px] font-bold flex items-center justify-center transition cursor-pointer shrink-0"
+                  title="Comprendre k_intrinsic et l'intervalle [P10, P50, P90]" aria-label="Aide Prévision">?</button>
               </div>
-              <div class="bg-gray-950/70 rounded-lg p-2 border border-gray-800">
-                <span class="text-[10px] text-gray-400 block">Rupture palette [P10–P90]</span>
-                <span id="pellet-rupture-band" class="font-bold text-amber-300 tabular-nums">--</span>
-                <span id="pellet-offseason-hint" class="text-[10px] text-emerald-300 hidden block">Achat hors saison conseillé (mai–juil.)</span>
-              </div>
-            </div>
 
-            <div class="bg-gray-950/60 border border-gray-800 rounded-lg p-2">
-              <canvas id="chart-pellet-forecast-7d" height="165"></canvas>
-            </div>
+              <div class="grid grid-cols-2 gap-2 text-[11px]">
+                <div class="bg-gray-950/70 rounded-lg p-2 border border-gray-800">
+                  <span class="text-[10px] text-gray-400 block">Ancrage réserve 12 %</span>
+                  <span id="pellet-k-intrinsic-val" class="font-bold text-white tabular-nums">k = 1.000</span>
+                  <span id="pellet-k-anchor-status" class="text-[10px] text-gray-400 block">En attente d'ancre</span>
+                </div>
+                <div class="bg-gray-950/70 rounded-lg p-2 border border-gray-800">
+                  <span class="text-[10px] text-gray-400 block">Rupture palette [P10–P90]</span>
+                  <span id="pellet-rupture-band" class="font-bold text-amber-300 tabular-nums">--</span>
+                  <span id="pellet-offseason-hint" class="text-[10px] text-emerald-300 hidden block">Achat hors saison conseillé (mai–juil.)</span>
+                </div>
+              </div>
 
-            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-gray-950/70 border border-gray-800 rounded-lg p-2">
-              <span class="text-gray-300">Chauffage secondaire actif ce jour-là ?</span>
-              <div class="flex items-center gap-1.5">
-                <select id="pellet-sec-override-date"
-                  class="bg-gray-900 border border-gray-700 rounded px-2 py-1 text-[11px] text-white"></select>
-                <button type="button" onclick="markDaySecondaryOverride()"
-                  class="px-2 py-1 rounded bg-amber-800/80 hover:bg-amber-700 text-amber-100 font-semibold cursor-pointer">
-                  Journée sur appoint
-                </button>
+              <div class="bg-gray-950/60 border border-gray-800 rounded-lg p-2">
+                <canvas id="chart-pellet-forecast-7d" height="165"></canvas>
+              </div>
+
+              <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-gray-950/70 border border-gray-800 rounded-lg p-2">
+                <span class="text-gray-300">Chauffage secondaire actif ce jour-là ?</span>
+                <div class="flex items-center gap-1.5">
+                  <select id="pellet-sec-override-date"
+                    class="bg-gray-900 border border-gray-700 rounded px-2 py-1 text-[11px] text-white"></select>
+                  <button type="button" onclick="markDaySecondaryOverride()"
+                    class="px-2 py-1 rounded bg-amber-800/80 hover:bg-amber-700 text-amber-100 font-semibold cursor-pointer">
+                    Journée sur appoint
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
+          </details>
           <span id="kpi-chr" class="hidden">--</span>
         </div>
       </div>

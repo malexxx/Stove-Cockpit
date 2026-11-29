@@ -67,6 +67,19 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest,enable={{is_default_branch}}
+      - name: Resolve version build args
+        id: ver
+        run: |
+          APP_VER="$(tr -d '[:space:]' < VERSION)"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            DOCKER_VER="${GITHUB_REF_NAME}"
+          elif [[ "${GITHUB_REF_NAME}" == "next" ]]; then
+            DOCKER_VER="v${APP_VER}-next"
+          else
+            DOCKER_VER="v${APP_VER}"
+          fi
+          echo "app_version=${APP_VER}" >> "$GITHUB_OUTPUT"
+          echo "docker_version=${DOCKER_VER}" >> "$GITHUB_OUTPUT"
       - name: Build and push Docker image
         uses: docker/build-push-action@v6
         with:
@@ -79,15 +92,15 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
-            APP_VERSION=${{ github.ref_name }}
-            DOCKER_VERSION=${{ github.ref_name }}
+            APP_VERSION=${{ steps.ver.outputs.app_version }}
+            DOCKER_VERSION=${{ steps.ver.outputs.docker_version }}
             GIT_COMMIT=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
   frontend-dist-release:
     name: Build & Attach Frontend Dist Asset
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/next'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -113,5 +126,7 @@ jobs:
       - name: Attach frontend-dist.tar.gz to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('{0}-prerelease', github.ref_name) }}
+          name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('Stove Cockpit ({0} build)', github.ref_name) }}
           files: frontend-dist.tar.gz
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          prerelease: ${{ !startsWith(github.ref, 'refs/tags/v') || contains(github.ref_name, '-') }}

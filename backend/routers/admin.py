@@ -204,9 +204,21 @@ async def api_system_cloud_credentials_import(payload: CloudSyncImportPayload, r
     }
     has_valid_cloud = bool((to_save.get("agua_email") or "").strip() and (to_save.get("agua_password") or "").strip())
     has_valid_weather = bool((to_save.get("weather_lat") or "").strip() and (to_save.get("weather_lon") or "").strip())
-    if not has_valid_cloud and not has_valid_weather:
-        raise HTTPException(status_code=400, detail="Aucune donnée Cloud ou Météo valide à importer.")
+    extra_pref_keys = (
+        "duct_left_name",
+        "duct_right_name",
+        "cockpit_ui_mode",
+        "pellet_bag_price_eur",
+        "pellet_bags_stock",
+        "stove_name",
+        "hopper_capacity_kg",
+    )
+    has_valid_prefs = any(str(to_save.get(k) or "").strip() for k in extra_pref_keys)
+    if not has_valid_cloud and not has_valid_weather and not has_valid_prefs:
+        raise HTTPException(status_code=400, detail="Aucune donnée Cloud, Météo ou préférence valide à importer.")
 
+    if has_valid_cloud or has_valid_weather:
+        to_save["setup_completed"] = "1"
     if payload.activate_cloud_mode and has_valid_cloud:
         to_save["comm_mode"] = "agua_cloud"
 
@@ -216,8 +228,9 @@ async def api_system_cloud_credentials_import(payload: CloudSyncImportPayload, r
         agua_client.reset_session()
 
     new_mode = await asyncio.to_thread(get_active_mode)
-    db_log("INFO", "SECURITY", "Import chiffré AES-256-GCM des paramètres Cloud/Météo depuis application.", new_mode)
-    await collect_telemetry_cycle(new_mode)
+    db_log("INFO", "SECURITY", "Import chiffré AES-256-GCM des paramètres Cloud/Météo/UI depuis application.", new_mode)
+    if has_valid_cloud or has_valid_weather:
+        await collect_telemetry_cycle(new_mode)
     return JSONResponse(content={"status": "ok", "comm_mode": new_mode}, headers={"Cache-Control": "no-store"})
 
 

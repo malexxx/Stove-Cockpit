@@ -329,15 +329,39 @@ export class ProviderManager {
       && Boolean(String(remoteSettings.weather_lat || "").trim() && String(remoteSettings.weather_lon || "").trim());
   }
 
-  async _mirrorContainerSettingsToLocalPrefs(remoteSettings) {
-    if (!remoteSettings || typeof remoteSettings !== "object" || this.servedByContainer) return;
-    const sharedKeys = ["duct_left_name", "duct_right_name", "hopper_capacity_kg", "cockpit_ui_mode"];
-    if (!this.hasLocalWeatherConfig() && this._remoteHasWeatherConfig(remoteSettings)) {
+  _isDefaultUiPref(key, val) {
+    const s = String(val ?? "").trim();
+    if (!s) return true;
+    if (key === "duct_left_name") return s === "SX";
+    if (key === "duct_right_name") return s === "DX";
+    if (key === "cockpit_ui_mode") return s === "triarc";
+    if (key === "pellet_bag_price_eur" || key === "pellet_bags_stock") {
+      const n = Number(s);
+      return !Number.isFinite(n) || n <= 0;
+    }
+    return false;
+  }
+
+  async _mirrorContainerSettingsToLocalPrefs(remoteSettings, { skipWeather = false, skipKeys = null } = {}) {
+    if (!remoteSettings || typeof remoteSettings !== "object" || this.servedByContainer) return {};
+    const sharedKeys = [
+      "duct_left_name",
+      "duct_right_name",
+      "hopper_capacity_kg",
+      "cockpit_ui_mode",
+      "pellet_bag_price_eur",
+      "pellet_bags_stock",
+      "stove_name",
+    ];
+    if (!skipWeather && this._remoteHasWeatherConfig(remoteSettings)) {
       sharedKeys.push("weather_city", "weather_lat", "weather_lon");
     }
+    const isFreshContainer = String(remoteSettings.setup_completed ?? "") === "0";
     const patch = {};
     for (const k of sharedKeys) {
+      if (skipKeys && skipKeys.has(k)) continue;
       const val = remoteSettings[k];
+      if (isFreshContainer && this._isDefaultUiPref(k, val)) continue;
       if (val !== undefined && val !== null && String(val) !== "" && String(val) !== String(this.prefs[k] ?? "")) {
         patch[k] = String(val);
       }
@@ -350,6 +374,7 @@ export class ProviderManager {
       Object.assign(this.prefs, patch);
       await savePrefsPatch(patch);
     }
+    return patch;
   }
 
   async loadDashboard(rangeKey = "24h") {
@@ -862,7 +887,7 @@ export class ProviderManager {
 
     let remainingTicket = String(syncTicket || "").trim();
 
-    // 1. Téléphone -> Conteneur si le conteneur n'est pas configuré
+    // 1. Téléphone -> Conteneur uniquement pour les blocs non configurés côté conteneur
     const cloudKeys = [
       "agua_brand",
       "agua_api_url",
@@ -879,7 +904,15 @@ export class ProviderManager {
       "hopper_capacity_kg",
     ];
     const weatherKeys = ["weather_city", "weather_lat", "weather_lon"];
+    const uiPrefKeys = [
+      "duct_left_name",
+      "duct_right_name",
+      "cockpit_ui_mode",
+      "pellet_bag_price_eur",
+      "pellet_bags_stock",
+    ];
     const toPush = {};
+    const pushedUiKeys = new Set();
     if (!containerHasCloud && phoneHasCloud) {
       for (const k of cloudKeys) {
         const v = this.prefs?.[k];
@@ -893,6 +926,18 @@ export class ProviderManager {
         const v = this.prefs?.[k];
         if (v !== undefined && v !== null && String(v) !== "") {
           toPush[k] = String(v);
+        }
+      }
+    }
+    const containerUninitialized = String(remoteSettings.setup_completed ?? "") === "0"
+      || (!containerHasCloud && !containerHasWeather);
+    if (containerUninitialized) {
+      for (const k of uiPrefKeys) {
+        const remoteVal = remoteSettings[k];
+        const phoneVal = this.prefs?.[k];
+        if (this._isDefaultUiPref(k, remoteVal) && !this._isDefaultUiPref(k, phoneVal)) {
+          toPush[k] = String(phoneVal);
+          pushedUiKeys.add(k);
         }
       }
     }
@@ -927,24 +972,65 @@ export class ProviderManager {
       }
     }
 
-    // 2. Conteneur -> Téléphone si le téléphone n'est pas configuré
-    const needPullCloud = !phoneHasCloud && containerHasCloud;
-    const needPullWeather = !phoneHasWeather && containerHasWeather;
-    if (needPullCloud) {
+    // 2. Conteneur -> Téléphone : initialise le téléphone OU gagne en cas de conflit
+    const hadPhoneCloud = phoneHasCloud;
+    const prevEmail = String(this.prefs?.agua_email || "").trim();
+    const prevPass = String(this.prefs?.agua_password || "").trim();
+    const prevBrand = String(this.prefs?.agua_brand || "").trim();
+    const prevWeatherCity = String(this.prefs?.weather_city || "").trim();
+    const prevWeatherLat = String(this.prefs?.weather_lat || "").trim();
+    const prevWeatherLon = String(this.prefs?.weather_lon || "").trim();
+
+    if (containerHasCloud) {
       const pulled = await this.pullCloudCredentialsFromContainer({
         url: targetUrl,
         token: targetTok,
         syncTicket: remainingTicket,
-        onlyMissing: true,
+        allowCloud: true,
+        allowWeather: containerHasWeather && !result.pushedWeather,
       });
       remainingTicket = "";
-      result.pulledCloud = Boolean(pulled && pulled.agua_email);
-      result.pulledWeather = Boolean(needPullWeather && pulled && (pulled.weather_lat || pulled.weather_lon));
+      result.pulledCloud = Boolean(
+        pulled
+        && pulled.agua_email
+        && (
+          !hadPhoneCloud
+          || pulled.agua_email !== prevEmail
+          || pulled.agua_password !== prevPass
+          || (pulled.agua_brand && pulled.agua_brand !== prevBrand)
+        )
+      );
+      if (
+        containerHasWeather
+        && !result.pushedWeather
+        && pulled
+        && (pulled.weather_lat || pulled.weather_lon)
+        && (
+          !phoneHasWeather
+          || String(pulled.weather_lat || "") !== prevWeatherLat
+          || String(pulled.weather_lon || "") !== prevWeatherLon
+          || String(pulled.weather_city || "") !== prevWeatherCity
+        )
+      ) {
+        result.pulledWeather = true;
+      }
     }
 
     await this._markContainerEverSynced();
-    await this._mirrorContainerSettingsToLocalPrefs(remoteSettings);
-    if (needPullWeather && !result.pulledWeather && this.hasLocalWeatherConfig()) {
+    const mirrored = await this._mirrorContainerSettingsToLocalPrefs(remoteSettings, {
+      skipWeather: result.pushedWeather,
+      skipKeys: pushedUiKeys,
+    });
+    if (
+      containerHasWeather
+      && !result.pushedWeather
+      && (
+        !phoneHasWeather
+        || mirrored.weather_city !== undefined
+        || mirrored.weather_lat !== undefined
+        || mirrored.weather_lon !== undefined
+      )
+    ) {
       result.pulledWeather = true;
     }
     return result;
@@ -970,7 +1056,16 @@ export class ProviderManager {
     }
     const hasCloud = Boolean(creds.agua_email && creds.agua_password);
     const hasWeather = Boolean(creds.weather_lat && creds.weather_lon);
-    if (!hasCloud && !hasWeather) {
+    const hasUiPrefs = [
+      "duct_left_name",
+      "duct_right_name",
+      "cockpit_ui_mode",
+      "pellet_bag_price_eur",
+      "pellet_bags_stock",
+      "stove_name",
+      "hopper_capacity_kg",
+    ].some((k) => Boolean(creds[k]));
+    if (!hasCloud && !hasWeather && !hasUiPrefs) {
       throw new Error("Aucun identifiant Cloud ni coordonnée météo renseigné dans l'application.");
     }
 
@@ -996,7 +1091,7 @@ export class ProviderManager {
     return await r.json();
   }
 
-  async pullCloudCredentialsFromContainer({ url, token, syncTicket = "", onlyMissing = false } = {}) {
+  async pullCloudCredentialsFromContainer({ url, token, syncTicket = "", onlyMissing = false, allowCloud = null, allowWeather = null } = {}) {
     const targetUrl = String(url !== undefined ? url : (this.prefs.container_url || "")).trim().replace(/\/+$/, "");
     const targetTok = String(token || this.prefs.container_api_token || "").trim();
     if (!targetTok) {
@@ -1019,28 +1114,34 @@ export class ProviderManager {
     const data = await r.json();
     const decrypted = await decryptCredEnvelope(data.envelope, targetTok, authProof);
     let patchToApply = decrypted;
-    if (onlyMissing) {
+    if (onlyMissing || allowCloud !== null || allowWeather !== null) {
       const weatherKeys = new Set(["weather_city", "weather_lat", "weather_lon"]);
-      const allowCloud = !this.hasLocalCloudCredentials();
-      const allowWeather = !this.hasLocalWeatherConfig();
+      const effAllowCloud = allowCloud !== null ? Boolean(allowCloud) : !this.hasLocalCloudCredentials();
+      const effAllowWeather = allowWeather !== null ? Boolean(allowWeather) : !this.hasLocalWeatherConfig();
       patchToApply = {};
       for (const [k, v] of Object.entries(decrypted || {})) {
         if (weatherKeys.has(k)) {
-          if (allowWeather) patchToApply[k] = v;
-        } else if (allowCloud) {
+          if (effAllowWeather) patchToApply[k] = v;
+        } else if (effAllowCloud) {
           patchToApply[k] = v;
         }
       }
     }
-    if (Object.keys(patchToApply).length > 0) {
-      Object.assign(this.prefs, patchToApply);
-      await savePrefsPatch(patchToApply);
+    const changed = {};
+    for (const [k, v] of Object.entries(patchToApply)) {
+      if (String(this.prefs?.[k] ?? "") !== String(v ?? "")) {
+        changed[k] = v;
+      }
     }
-    if (patchToApply.weather_lat || patchToApply.weather_lon) {
+    if (Object.keys(changed).length > 0) {
+      Object.assign(this.prefs, changed);
+      await savePrefsPatch(changed);
+    }
+    if (changed.weather_lat || changed.weather_lon) {
       this.weather.lastFetchTs = 0;
       this.weather.lastCoords = "";
     }
-    if (patchToApply.agua_email || patchToApply.agua_password) {
+    if (changed.agua_email || changed.agua_password) {
       this.agua.tokenJwt = null;
       this.agua.refreshToken = null;
       this.agua.idDevice = "";

@@ -36,6 +36,7 @@ from services.update_bootstrap import (
     get_backups_root,
     get_releases_root,
     get_updates_root,
+    is_running_in_container,
     is_valid_release_dir,
     read_update_state,
     write_update_state,
@@ -59,7 +60,7 @@ _BUILT_MODULE_SCRIPT_RE = re.compile(
     re.IGNORECASE,
 )
 
-VALID_CHANNELS: tuple[str, ...] = ("main", "releases")
+VALID_CHANNELS: tuple[str, ...] = ("main", "next", "releases")
 ALLOWED_GITHUB_HOSTS: frozenset[str] = frozenset(
     {
         "api.github.com",
@@ -156,8 +157,10 @@ def get_update_settings() -> dict[str, Any]:
         s = get_settings_dict()
     except Exception:
         s = {}
-    env_chan = os.environ.get("NOBIS_UPDATE_CHANNEL", "main").strip().lower()
-    default_chan = env_chan if env_chan in VALID_CHANNELS else "main"
+    raw_env_chan = os.environ.get("NOBIS_UPDATE_CHANNEL", "").strip().lower()
+    docker_ver_hint = (os.environ.get("DOCKER_VERSION", "") or config.DOCKER_VERSION or "").strip().lower()
+    inferred_default = "next" if "next" in docker_ver_hint else "main"
+    default_chan = raw_env_chan if raw_env_chan in VALID_CHANNELS else inferred_default
     raw_chan = (s.get("update_channel") or default_chan).strip().lower()
     channel = raw_chan if raw_chan in VALID_CHANNELS else default_chan
     auto_check = str(s.get("update_auto_check", "1")).strip().lower() in ("1", "true", "yes", "on")
@@ -198,7 +201,7 @@ def save_update_settings(
 
 
 def _is_self_update_supported() -> tuple[bool, bool, bool]:
-    in_docker = os.path.exists("/.dockerenv")
+    in_docker = is_running_in_container()
     supervisor_active = os.environ.get("NOBIS_SUPERVISOR_ENABLED") == "1"
     allow_local = os.environ.get("NOBIS_ALLOW_LOCAL_SELF_UPDATE") == "1"
     return in_docker, supervisor_active, (supervisor_active or allow_local)
@@ -352,6 +355,22 @@ def _resolve_channel_arg(channel: str | None) -> str:
     return clean
 
 
+def _compute_releases_update_available(
+    remote_sha: str,
+    remote_ver: str,
+    current_ver: str,
+    effective_commit: str,
+) -> tuple[bool, str]:
+    if not remote_ver:
+        return bool(effective_commit and remote_sha and remote_sha != effective_commit), ""
+    cmp_rel = compare_versions(remote_ver, current_ver)
+    if cmp_rel > 0:
+        return True, ""
+    if cmp_rel == 0:
+        return bool(effective_commit and remote_sha and remote_sha != effective_commit), ""
+    return False, f"Dernière release stable (v{remote_ver}) antérieure à la version active (v{current_ver})."
+
+
 def _compute_update_available(
     chan: str,
     remote_sha: str,
@@ -369,15 +388,15 @@ def _compute_update_available(
     available = False
     note = ""
     if chan == "releases":
-        if remote_ver and compare_versions(remote_ver, current_ver) > 0:
-            available = True
-        elif effective_commit and remote_sha:
-            available = remote_sha != effective_commit
+        available, note = _compute_releases_update_available(
+            remote_sha, remote_ver, current_ver, effective_commit
+        )
     elif effective_commit and remote_sha:
-        if remote_sha != effective_commit and not (
-            remote_ver and compare_versions(remote_ver, current_ver) < 0 and not active_rel
-        ):
-            available = True
+        if remote_sha != effective_commit:
+            if remote_ver and compare_versions(remote_ver, current_ver) < 0 and not active_rel:
+                note = f"La branche '{chan}' (v{remote_ver}) est antérieure à l'image Docker active (v{current_ver})."
+            else:
+                available = True
     elif remote_ver and compare_versions(remote_ver, current_ver) > 0:
         available = True
     elif supervisor_active:
@@ -394,18 +413,60 @@ def _compute_update_available(
     return available, note
 
 
-async def _fetch_latest_release_frontend_dist_url(repo: str) -> str:
-    """Récupère en best-effort l'URL de frontend-dist.tar.gz de la dernière release GitHub."""
+def _extract_frontend_dist_asset_url(release_data: Any) -> str:
+    if not isinstance(release_data, dict):
+        return ""
+    for asset in release_data.get("assets") or []:
+        if isinstance(asset, dict) and asset.get("name") == FRONTEND_DIST_ASSET_NAME:
+            return str(asset.get("browser_download_url") or "").strip()
+    return ""
+
+
+async def _fetch_branch_prerelease_frontend_dist_url(
+    repo: str,
+    branch: str,
+    expected_sha: str = "",
+) -> str:
+    if branch not in ("main", "next"):
+        return ""
+    try:
+        pre_data = await _fetch_github_json(
+            f"https://api.github.com/repos/{repo}/releases/tags/{branch}-prerelease",
+            timeout=8.0,
+        )
+    except (UpdateUpstreamError, ValueError):
+        return ""
+    if not isinstance(pre_data, dict):
+        return ""
+    pre_sha = str(pre_data.get("target_commitish") or "").strip().lower()
+    exp_sha = (expected_sha or "").strip().lower()
+    if exp_sha and re.fullmatch(r"[0-9a-f]{40}", pre_sha) and pre_sha != exp_sha:
+        return ""
+    return _extract_frontend_dist_asset_url(pre_data)
+
+
+async def _fetch_latest_release_frontend_dist_url(
+    repo: str,
+    *,
+    min_version: str = "",
+    branch: str = "",
+    expected_sha: str = "",
+) -> str:
+    """Récupère en best-effort l'URL de frontend-dist.tar.gz d'une pré-release de branche ou release compatible."""
+    pre_url = await _fetch_branch_prerelease_frontend_dist_url(repo, branch, expected_sha=expected_sha)
+    if pre_url:
+        return pre_url
+
     try:
         data = await _fetch_github_json(f"https://api.github.com/repos/{repo}/releases/latest", timeout=8.0)
     except (UpdateUpstreamError, ValueError):
         return ""
     if not isinstance(data, dict):
         return ""
-    for asset in data.get("assets") or []:
-        if isinstance(asset, dict) and asset.get("name") == FRONTEND_DIST_ASSET_NAME:
-            return str(asset.get("browser_download_url") or "").strip()
-    return ""
+    rel_ver = str(data.get("tag_name") or "").strip().lstrip("v")
+    if min_version and rel_ver and compare_versions(rel_ver, min_version) < 0:
+        return ""
+    return _extract_frontend_dist_asset_url(data)
 
 
 async def _fetch_latest_release_info(repo: str) -> dict[str, Any]:
@@ -449,9 +510,15 @@ async def _fetch_branch_commit_info(repo: str, branch: str) -> dict[str, Any]:
     first_line = raw_msg.splitlines()[0][:180] if raw_msg else sha[:7]
     committer = commit_obj.get("committer") or {}
     remote_ver = await _fetch_remote_app_version(repo, sha)
-    frontend_dist_url = await _fetch_latest_release_frontend_dist_url(repo)
+    target_ver = remote_ver or config.APP_VERSION
+    frontend_dist_url = await _fetch_latest_release_frontend_dist_url(
+        repo,
+        min_version=target_ver,
+        branch=branch,
+        expected_sha=sha,
+    )
     return {
-        "remote_version": remote_ver or config.APP_VERSION,
+        "remote_version": target_ver,
         "remote_tag": branch,
         "remote_sha": sha,
         "tarball_url": f"https://api.github.com/repos/{repo}/tarball/{sha}",

@@ -738,7 +738,11 @@ function renderUpdateStatus(info) {
   if (chanEl && info.channel) chanEl.value = info.channel;
   if (autoApplyEl && typeof info.auto_apply === "boolean") autoApplyEl.checked = info.auto_apply;
 
-  const lastCheck = info.last_check || null;
+  const rawLastCheck = info.last_check || null;
+  const lastCheck =
+    rawLastCheck && (!info.channel || !rawLastCheck.channel || rawLastCheck.channel === info.channel)
+      ? rawLastCheck
+      : null;
   const hasUpdate = Boolean(lastCheck && lastCheck.update_available);
   const servedByContainer = Boolean(window.stoveProvider?.isServedByContainer?.());
   const clientVersionDiff = servedByContainer && typeof getVersionDisplayState === "function" && Boolean(getVersionDisplayState().differs);
@@ -815,6 +819,7 @@ async function loadUpdateStatus() {
 
 /** Sauvegarde la configuration du canal et de l'installation automatique des mises à jour. */
 async function saveUpdateConfig() {
+  const prevChan = (currentUpdateStatus && currentUpdateStatus.channel) || "";
   const chanEl = document.getElementById("cfg-update-channel");
   const autoApplyEl = document.getElementById("cfg-update-auto-apply");
   const payload = {
@@ -824,6 +829,10 @@ async function saveUpdateConfig() {
   try {
     const data = await window.stoveProvider.setUpdateConfig(payload);
     renderUpdateStatus(data);
+    if (payload.channel && prevChan && payload.channel !== prevChan) {
+      await checkInternalUpdate();
+      return;
+    }
     showToast("✅ Préférences de mise à jour enregistrées.");
   } catch (err) {
     showToast(err?.message || "Impossible d'enregistrer les options de mise à jour.", true);

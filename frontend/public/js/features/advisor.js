@@ -443,11 +443,21 @@ async function loadAdvisorHealth() {
 async function runAdvisorWhatIf() {
   const box = document.getElementById("advisor-whatif-results");
   if (!box || !window.stoveProvider?.postAdvisorWhatIf) return;
+  const deltaEl = document.getElementById("adv-wi-delta");
+  const rawDelta = Number(deltaEl?.value ?? 0);
+  if (!Number.isFinite(rawDelta) || rawDelta < -5 || rawDelta > 5) {
+    const errMsg = "Indiquez un écart relatif ΔT entre -5 °C et +5 °C (ex : -1 ou +1).";
+    if (typeof showToast === "function") showToast(errMsg, true);
+    box.innerHTML = `<div class="text-amber-300">${escapeHtml(errMsg)}</div>`;
+    return;
+  }
+  const fanRaw = Number(document.getElementById("adv-wi-fan")?.value ?? 8);
+  const fanSpeed = Number.isFinite(fanRaw) ? Math.max(0, Math.min(8, Math.round(fanRaw))) : 8;
   try {
     const res = await window.stoveProvider.postAdvisorWhatIf({
-      setpoint_delta_c: Number(document.getElementById("adv-wi-delta")?.value ?? 0),
+      setpoint_delta_c: rawDelta,
       mode: document.getElementById("adv-wi-mode")?.value || "chrono",
-      fan_front_speed: Number(document.getElementById("adv-wi-fan")?.value ?? 8),
+      fan_front_speed: fanSpeed,
       days: 7,
     });
     const g = res?.gauges || {};

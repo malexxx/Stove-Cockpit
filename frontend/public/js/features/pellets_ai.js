@@ -524,15 +524,17 @@ function promptResetPelletBatch() {
 }
 
 let _pelletForecastChart = null;
+let _lastPelletForecastDays = [];
 
 function _renderPelletForecastChart(days) {
+  _lastPelletForecastDays = Array.isArray(days) ? days : _lastPelletForecastDays;
   const canvas = document.getElementById("chart-pellet-forecast-7d");
-  if (!canvas || typeof Chart === "undefined" || !Array.isArray(days) || days.length === 0) return;
+  if (!canvas || typeof Chart === "undefined" || !Array.isArray(_lastPelletForecastDays) || _lastPelletForecastDays.length === 0) return;
 
-  const labels = days.map((d) => String(d.date_iso || "").slice(5));
-  const p10 = days.map((d) => Number(d.p10_kg ?? 0));
-  const p50 = days.map((d) => Number(d.p50_kg ?? 0));
-  const p90 = days.map((d) => Number(d.p90_kg ?? 0));
+  const labels = _lastPelletForecastDays.map((d) => String(d.date_iso || "").slice(5));
+  const p10 = _lastPelletForecastDays.map((d) => Number(d.p10_kg ?? 0));
+  const p50 = _lastPelletForecastDays.map((d) => Number(d.p50_kg ?? 0));
+  const p90 = _lastPelletForecastDays.map((d) => Number(d.p90_kg ?? 0));
 
   if (_pelletForecastChart) {
     _pelletForecastChart.destroy();
@@ -562,6 +564,23 @@ function _renderPelletForecastChart(days) {
 
 async function loadPelletForecastPanel() {
   if (!window.stoveProvider?.isContainerActive?.() || !window.stoveProvider?.getPelletForecast) return;
+  const detailsEl = document.getElementById("pellet-forecast-details");
+  if (detailsEl && !detailsEl.dataset.boundToggle) {
+    detailsEl.dataset.boundToggle = "1";
+    detailsEl.addEventListener("toggle", () => {
+      detailsEl.dataset.userToggled = "1";
+      if (detailsEl.open) {
+        if (_pelletForecastChart) {
+          _pelletForecastChart.resize();
+        } else if (_lastPelletForecastDays.length > 0) {
+          _renderPelletForecastChart(_lastPelletForecastDays);
+        }
+      }
+    });
+  }
+  if (detailsEl && !detailsEl.dataset.userToggled && window.innerWidth >= 768) {
+    detailsEl.open = true;
+  }
   try {
     const res = await window.stoveProvider.getPelletForecast();
     const matEl = document.getElementById("pellet-forecast-maturity");

@@ -14,7 +14,7 @@ from collections.abc import Coroutine
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
-from services.update_bootstrap import EXIT_CODE_RELOAD
+from services.update_bootstrap import EXIT_CODE_RELOAD, is_running_in_container, mark_reload_requested
 
 logger = logging.getLogger("nobis.lifecycle")
 scheduler = AsyncIOScheduler()
@@ -23,10 +23,28 @@ _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _reload_requested = False
 
 
+def _resolve_runtime_data_dir() -> str:
+    try:
+        import database as _db_pkg
+
+        if getattr(_db_pkg, "DATA_DIR", ""):
+            return str(_db_pkg.DATA_DIR)
+    except Exception as exc:
+        logger.debug("Résolution DATA_DIR via database ignorée : %s", exc)
+    import config as _cfg_pkg
+
+    return str(_cfg_pkg.DATA_DIR)
+
+
 def request_reload() -> None:
     """Demande la sortie avec code EXIT_CODE_RELOAD (75) pour relance interne par le superviseur."""
     global _reload_requested
     _reload_requested = True
+    if os.environ.get("NOBIS_SUPERVISOR_ENABLED") == "1":
+        try:
+            mark_reload_requested(_resolve_runtime_data_dir())
+        except OSError as exc:
+            logger.debug("Échec persistance drapeau reload : %s", exc)
 
 
 def is_reload_requested() -> bool:
@@ -123,7 +141,7 @@ async def delayed_process_restart(delay_s: float = 0.5, *, reload_exit: bool = T
         await asyncio.sleep(4.0)
         os._exit(EXIT_CODE_RELOAD)
 
-    if await asyncio.to_thread(os.path.exists, "/.dockerenv"):
+    if await asyncio.to_thread(is_running_in_container):
         os.kill(os.getpid(), signal.SIGTERM)
         await asyncio.sleep(3.0)
         os._exit(0)

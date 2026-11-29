@@ -306,6 +306,12 @@ def test_ui_pellets_tab_no_scrollbars_on_smartphone(browser_instance):
 
         page.locator("#tab-pellets button[aria-label='Explication DJU']").click()
         assert page.locator("#action-modal").is_visible()
+        page.locator("#action-modal button[onclick='closeActionModal()']").first.click()
+
+        forecast_details = page.locator("#pellet-forecast-details")
+        if forecast_details.count() > 0:
+            forecast_details.locator("summary").click()
+            assert forecast_details.evaluate("el => el.open") is True
         context.close()
 
 
@@ -781,7 +787,7 @@ def test_ui_mode_buttons_uniform_icon_only_and_single_settings_accordion(browser
         const accBodies = () => Array.from(document.querySelectorAll(".settings-acc-body"));
         const initialOpenCount = accBodies().filter(el => getComputedStyle(el).display !== "none").length;
 
-        toggleSettingsAccordion("zones");
+        toggleSettingsAccordion("cockpit_ui");
         const afterFirstOpen = accBodies().filter(el => getComputedStyle(el).display !== "none").map(el => el.id);
 
         toggleSettingsAccordion("weather");
@@ -807,7 +813,7 @@ def test_ui_mode_buttons_uniform_icon_only_and_single_settings_accordion(browser
         assert info["boostHasBiggerClock"] is True, f"Horloge boost programmé absente/trop petite sur {m}: {info}"
 
     assert res["initialOpenCount"] == 0
-    assert res["afterFirstOpen"] == ["acc-body-zones"]
+    assert res["afterFirstOpen"] == ["acc-body-cockpit_ui"]
     assert res["afterSecondOpen"] == ["acc-body-weather"]
     assert res["afterReenterCount"] == 0
     assert page_errors == [], f"Erreurs JS: {page_errors}"
