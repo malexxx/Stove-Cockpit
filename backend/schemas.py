@@ -77,6 +77,7 @@ class SettingsPayload(BaseModel):
 
     model_config = ConfigDict(extra="ignore")
 
+    setup_completed: bool | StrictInt | StrictStr | None = None
     comm_mode: Literal["simulation", "agua_cloud", "local_gateway"] | None = None
     poll_interval_s: NoBoolNumericOrStr = None
     agua_brand: StrictStr | None = Field(default=None, max_length=128)

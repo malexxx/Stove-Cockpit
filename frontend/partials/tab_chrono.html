@@ -6,6 +6,9 @@
     <div class="flex items-center justify-between gap-4 border-b border-gray-800 pb-3">
       <h3 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
         <span>🕒</span><span>Programmation</span>
+        <button type="button" onclick="openHelpPopup('chrono_slots', event)"
+          class="w-5 h-5 rounded-full bg-sky-950/80 hover:bg-sky-800 text-sky-300 border border-sky-500/40 text-[10px] font-bold flex items-center justify-center transition cursor-pointer"
+          title="Comprendre les plages P1..P4 et le programmateur Micronova" aria-label="Aide Programmation">?</button>
       </h3>
       <button id="ctl-chrono-enable-btn" onclick="toggleChronoWeek()"
         title="Activer ou désactiver la programmation chrono (offset 33162)"

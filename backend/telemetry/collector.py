@@ -141,8 +141,8 @@ async def collect_telemetry_cycle(force_mode: str | None = None) -> dict[str, An
     """Exécute un cycle complet de collecte et décodage de télémétrie en limitant le verrou aux I/O bus."""
     pre_settings = get_settings_dict()
     weather = await weather_service.fetch_current(
-        pre_settings.get("weather_lat", "48.8566"),
-        pre_settings.get("weather_lon", "2.3522"),
+        pre_settings.get("weather_lat", ""),
+        pre_settings.get("weather_lon", ""),
     )
 
     try:

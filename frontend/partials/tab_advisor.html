@@ -9,9 +9,11 @@
       <div>
         <div class="flex items-center gap-2">
           <h2 class="text-sm sm:text-base font-bold text-white">🧠 Copilote Thermique &amp; Conseils Nobis A10</h2>
-          <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-950/80 text-emerald-300 border border-emerald-700/60">
-            100 % Lecture seule
-          </span>
+          <button type="button" onclick="openHelpPopup('settings_eeprom_wear', event)"
+            class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-950/80 hover:bg-emerald-900 text-emerald-300 border border-emerald-700/60 cursor-pointer flex items-center gap-1"
+            title="Pourquoi ce Copilote est 100 % lecture seule">
+            <span>🔒 100 % Lecture seule</span><span class="opacity-80">?</span>
+          </button>
         </div>
         <p class="text-[11px] text-gray-400">
           Recommandations physiques sur sondes 1 °C (round) sans écriture automatique sur la carte Micronova.
@@ -153,9 +155,14 @@
   <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
     <!-- BLOC 2 : ATELIER CONSEILLER CHRONO & SIMULATEUR WHAT-IF -->
     <div class="card p-3 sm:p-5 space-y-3">
-      <h3 class="text-xs sm:text-sm font-bold text-white border-b border-gray-800 pb-2">
-        🕒 Bloc 2 — Audit Chrono &amp; Simulateur « Et si… »
-      </h3>
+      <div class="flex items-center justify-between gap-2 border-b border-gray-800 pb-2">
+        <h3 class="text-xs sm:text-sm font-bold text-white">
+          🕒 Bloc 2 — Audit Chrono &amp; Simulateur « Et si… »
+        </h3>
+        <button type="button" onclick="openHelpPopup('advisor_whatif', event)"
+          class="w-5 h-5 rounded-full bg-indigo-950/80 hover:bg-indigo-800 text-indigo-300 border border-indigo-500/40 text-[10px] font-bold flex items-center justify-center transition cursor-pointer shrink-0"
+          title="Comprendre le simulateur « Et si… » et l'audit Chrono" aria-label="Aide Simulateur">?</button>
+      </div>
       <div id="advisor-chrono-audit-box" class="text-xs text-gray-300 space-y-2">
         <div class="text-gray-400">Audit des programmes Chrono P1..P4 prêt.</div>
       </div>
@@ -195,8 +202,11 @@
     <!-- BLOC 3 : ÉQUILIBRAGE 3 ZONES & FICHES MENUS NOBIS A10 -->
     <div class="card p-3 sm:p-5 space-y-3">
       <div class="flex items-center justify-between gap-2 border-b border-gray-800 pb-2">
-        <h3 class="text-xs sm:text-sm font-bold text-white">
-          🌡️ Bloc 3 — Équilibrage 3 zones, Inertie 2R2C &amp; Menus Nobis A10
+        <h3 class="text-xs sm:text-sm font-bold text-white flex items-center gap-1.5">
+          <span>🌡️ Bloc 3 — Équilibrage 3 zones, Inertie 2R2C &amp; Menus Nobis A10</span>
+          <button type="button" onclick="openHelpPopup('advisor_2r2c', event)"
+            class="w-4 h-4 rounded-full bg-sky-950/80 hover:bg-sky-800 text-sky-300 border border-sky-500/40 text-[9px] font-bold flex items-center justify-center transition cursor-pointer shrink-0"
+            title="Comprendre le jumeau 2R2C (τ_slow et H_eff)" aria-label="Aide 2R2C">?</button>
         </h3>
         <button type="button" onclick="triggerAdvisorThermalRecalibrate()"
           class="px-2 py-1 rounded bg-sky-900/70 hover:bg-sky-800 text-sky-200 border border-sky-700/60 text-[10px] font-semibold cursor-pointer">
@@ -211,8 +221,11 @@
   <!-- BLOC 4 : ARBITRAGE ÉNERGIE SECONDAIRE, LOTS & CARNET LÉGAL -->
   <div class="card p-3 sm:p-5 space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-800 pb-2">
-      <h3 class="text-xs sm:text-sm font-bold text-white">
-        ⚖️ Bloc 4 — Arbitrage Gaz/Secondaire, Lots &amp; Carnet légal unifié
+      <h3 class="text-xs sm:text-sm font-bold text-white flex items-center gap-1.5">
+        <span>⚖️ Bloc 4 — Arbitrage Gaz/Secondaire, Lots &amp; Carnet légal unifié</span>
+        <button type="button" onclick="openHelpPopup('advisor_arbitrage', event)"
+          class="w-4 h-4 rounded-full bg-amber-950/80 hover:bg-amber-800 text-amber-300 border border-amber-500/40 text-[9px] font-bold flex items-center justify-center transition cursor-pointer shrink-0"
+          title="Comprendre l'arbitrage PAC COP / T_biv / Tempo" aria-label="Aide Arbitrage">?</button>
       </h3>
       <span id="advisor-tempo-pill" class="text-[10px] px-2 py-0.5 rounded-full bg-gray-800 text-gray-300 border border-gray-700">Tempo : --</span>
     </div>
@@ -252,8 +265,11 @@
   <!-- BLOC 5 : SUPERVISION PRÉDICTIVE, K_AERO & MATRICE AL02..AL18 -->
   <div class="card p-3 sm:p-5 space-y-3 border-t-2 border-t-emerald-500">
     <div class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-800 pb-2">
-      <h3 class="text-xs sm:text-sm font-bold text-white">
-        🛡️ Bloc 5 — Supervision prédictive K_aero, Siegert &amp; Précurseurs AL02..AL18
+      <h3 class="text-xs sm:text-sm font-bold text-white flex items-center gap-1.5">
+        <span>🛡️ Bloc 5 — Supervision prédictive K_aero, Siegert &amp; Précurseurs AL02..AL18</span>
+        <button type="button" onclick="openHelpPopup('advisor_health', event)"
+          class="w-4 h-4 rounded-full bg-emerald-950/80 hover:bg-emerald-800 text-emerald-300 border border-emerald-500/40 text-[9px] font-bold flex items-center justify-center transition cursor-pointer shrink-0"
+          title="Comprendre K_aero, Siegert, EWMA/CUSUM et RUL" aria-label="Aide Santé prédictive">?</button>
       </h3>
       <span id="advisor-health-pill" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-gray-800 text-gray-300 border border-gray-700">État : --</span>
     </div>

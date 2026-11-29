@@ -1,5 +1,5 @@
 <!-- =================================================================== -->
-<!-- ONGLET PELLETS : SUIVI TRÉMIE 35 KG, CONSOMMATIONS, STOCK & SONDES  -->
+<!-- ONGLET PELLETS : SUIVI TRÉMIE, CONSOMMATIONS, STOCK & SONDES        -->
 <!-- =================================================================== -->
 <section id="tab-pellets" class="hidden space-y-4 sm:space-y-6 pb-8 md:pb-0">
   <div class="max-w-xl mx-auto">
@@ -8,31 +8,34 @@
         <h3
           class="text-sm sm:text-base font-bold text-white border-b border-gray-800 pb-1.5 sm:pb-2 flex items-center justify-between">
           <span class="flex items-center gap-1.5 cursor-help"
-            title="Suivi en direct de la trémie de granulés (capacité 35 kg / ~2.3 sacs), sondes trappe/niveau, estimation d'autonomie et gestion du stock.">🪵
+            title="Suivi en direct de la trémie de granulés, sondes trappe/niveau, estimation d'autonomie et gestion du stock.">🪵
             Pellets</span>
+          <button type="button" onclick="openHelpPopup('pellets_hopper_q', event)"
+            class="w-5 h-5 rounded-full bg-amber-950/80 hover:bg-amber-800 text-amber-300 border border-amber-500/40 text-[10px] font-bold flex items-center justify-center transition cursor-pointer"
+            title="Comprendre le suivi trémie et la jauge (?)" aria-label="Aide trémie">?</button>
         </h3>
 
-        <!-- Section Trémie 35 kg -->
+        <!-- Section Trémie -->
         <div class="bg-gray-900/80 border border-gray-800 rounded-xl p-2.5 sm:p-3.5 space-y-2 sm:space-y-2.5">
           <div class="flex flex-wrap items-center justify-between gap-1.5">
             <span class="text-xs text-[#e8b693] font-semibold flex items-center gap-1">
-              🪵 Trémie & Stock
+              🪵 Trémie &amp; Stock
             </span>
             <div class="flex items-center gap-1 shrink-0">
               <a href="/calibration" target="_blank"
                 class="text-[10px] px-2 py-0.5 rounded bg-orange-950/80 hover:bg-orange-900 text-orange-300 border border-orange-700/60 font-semibold transition flex items-center gap-1"
-                title="Lancer l'assistant d'étalonnage précis Nobis A10 (Protocole Sac 15 kg AL-03)">
+                title="Lancer l'assistant d'étalonnage gravimétrique (Protocole Sac 15 kg AL-03)">
                 <span>⚖️</span><span>Calibration</span>
               </a>
               <button onclick="refillHopper(1)"
                 class="text-[10px] px-2 py-0.5 rounded bg-[#3b2014] hover:bg-[#4d2c1c] text-[#e8b693] border border-[#6e3b1f] font-semibold transition"
-                title="Ajouter 1 sac de 15 kg (+43% dans la trémie de 35 kg)">+1 Sac</button>
+                title="Ajouter 1 sac de 15 kg">+1 Sac</button>
               <button onclick="refillHopper(2)"
                 class="text-[10px] px-2 py-0.5 rounded bg-[#442617] hover:bg-[#57311e] text-[#f0c4a3] border border-[#784122] font-semibold transition"
-                title="Ajouter 2 sacs de 15 kg (30 kg / +86% dans la trémie de 35 kg)">+2 Sacs</button>
+                title="Ajouter 2 sacs de 15 kg (30 kg)">+2 Sacs</button>
               <button onclick="refillHopper('full')"
                 class="text-[10px] px-2 py-0.5 rounded bg-[#4d2c1c] hover:bg-[#5f3622] text-[#f5d0b5] border border-[#854726] font-semibold transition"
-                title="Remplir la trémie à ras bord 100% (35 kg)">100%</button>
+                title="Remplir la trémie à ras bord (100 %)">100%</button>
             </div>
           </div>
 
@@ -48,7 +51,7 @@
               <button type="button" onclick="confirmHopperRefillChoice(2)"
                 class="px-2.5 py-1 rounded bg-[#4d2c1c] hover:bg-[#5f3622] text-[#fde2cc] border border-[#96562c] text-[11px] font-bold cursor-pointer">+2 Sacs (30 kg)</button>
               <button type="button" onclick="confirmHopperRefillChoice('full')"
-                class="px-2.5 py-1 rounded bg-emerald-900/70 hover:bg-emerald-800 text-emerald-100 border border-emerald-600/70 text-[11px] font-bold cursor-pointer">Plein 100% (35 kg)</button>
+                class="px-2.5 py-1 rounded bg-emerald-900/70 hover:bg-emerald-800 text-emerald-100 border border-emerald-600/70 text-[11px] font-bold cursor-pointer">Plein 100%</button>
             </div>
           </div>
 
@@ -193,7 +196,10 @@
           <div data-requires="container" class="pt-2 border-t border-gray-800/80 space-y-2.5">
             <div class="flex flex-wrap items-center justify-between gap-1.5">
               <span class="text-[11px] font-semibold text-amber-300 flex items-center gap-1.5">
-                📈 Prévision 7 j [P10, P50, P90] &amp; Gravimétrie 12 %
+                <span>📈 Prévision 7 j [P10, P50, P90] &amp; Gravimétrie 12 %</span>
+                <button type="button" onclick="openHelpPopup('pellets_dju_wcp', event)"
+                  class="w-4 h-4 rounded-full bg-amber-950/80 hover:bg-amber-800 text-amber-300 border border-amber-500/40 text-[9px] font-bold flex items-center justify-center transition cursor-pointer"
+                  title="Comprendre k_intrinsic et l'intervalle [P10, P50, P90]" aria-label="Aide Prévision">?</button>
               </span>
               <div class="flex items-center gap-1.5">
                 <span id="pellet-tempo-badge"

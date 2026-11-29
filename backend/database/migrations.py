@@ -25,6 +25,7 @@ def _ensure_mode_tables(conn: sqlite3.Connection) -> None:
 
 def _build_default_settings() -> dict[str, str]:
     return {
+        "setup_completed": "0",
         "comm_mode": "agua_cloud",
         "poll_interval_s": "120",
         "agua_brand": "nobis",
@@ -39,13 +40,13 @@ def _build_default_settings() -> dict[str, str]:
         "agua_id_device": "",
         "agua_id_product": "",
         "stove_name": "",
-        "hopper_capacity_kg": "35.0",
-        "local_gateway_url": "http://192.168.1.150",
-        "weather_city": "Paris (75000)",
-        "weather_lat": "48.8566",
-        "weather_lon": "2.3522",
-        "pellet_bag_price_eur": "4.80",
-        "pellet_bags_stock": "40",
+        "hopper_capacity_kg": "",
+        "local_gateway_url": "",
+        "weather_city": "",
+        "weather_lat": "",
+        "weather_lon": "",
+        "pellet_bag_price_eur": "",
+        "pellet_bags_stock": "0",
         "pellet_bags_used_season": "0",
         "webhook_url": "",
         "matter_enabled": "1",
@@ -170,6 +171,23 @@ def init_all_databases() -> None:
         default_settings = _build_default_settings()
         _merge_legacy_db_settings(_db_pkg.DATA_DIR, default_settings)
         env_overrides = _collect_env_overrides(default_settings, _db_pkg.MODE_DB_PATHS)
+        if any(
+            env_overrides.get(k) or default_settings.get(k)
+            for k in ("agua_email", "local_gateway_url")
+        ) or env_overrides.get("comm_mode") == "simulation":
+            default_settings["setup_completed"] = "1"
+
+        existing_rows = {
+            r["key"]: r["value"]
+            for r in scur.execute("SELECT key, value FROM settings").fetchall()
+        }
+        if "setup_completed" not in existing_rows and existing_rows:
+            if (
+                str(existing_rows.get("agua_email") or "").strip()
+                or str(existing_rows.get("local_gateway_url") or "").strip()
+                or existing_rows.get("comm_mode") == "simulation"
+            ):
+                default_settings["setup_completed"] = "1"
 
         for k, v in default_settings.items():
             scur.execute(

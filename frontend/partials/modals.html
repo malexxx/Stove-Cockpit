@@ -514,3 +514,31 @@
       </div>
     </div>
   </div>
+
+  <!-- MODALE D'AIDE CONTEXTUELLE / EXPLICATION D'UN ÉLÉMENT -->
+  <div id="help-popup-modal"
+    class="fixed inset-0 z-[75] hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+    onclick="if(event.target===this){closeHelpPopup();}">
+    <div class="card max-w-md w-full m-auto p-4 sm:p-5 space-y-3 border border-sky-700/70 shadow-2xl bg-gray-950 max-h-[88vh] overflow-y-auto">
+      <div class="flex items-start justify-between gap-2 border-b border-gray-800 pb-2.5">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span id="help-popup-icon" class="text-xl shrink-0">💡</span>
+          <div class="min-w-0">
+            <span id="help-popup-badge" class="inline-block text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-sky-950/90 text-sky-300 border border-sky-700/60 mb-1">Aide</span>
+            <h3 id="help-popup-title" class="text-sm font-bold text-white leading-snug">Explication</h3>
+          </div>
+        </div>
+        <button type="button" onclick="closeHelpPopup()"
+          class="w-7 h-7 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white text-xs font-bold flex items-center justify-center shrink-0 cursor-pointer"
+          aria-label="Fermer l'aide">✕</button>
+      </div>
+      <div id="help-popup-body" class="text-xs text-gray-300 leading-relaxed space-y-2"></div>
+      <div id="help-popup-tip" class="hidden rounded-xl bg-sky-950/50 border border-sky-700/50 p-2.5 text-[11px] text-sky-200 leading-relaxed"></div>
+      <div class="flex justify-end pt-2 border-t border-gray-800">
+        <button type="button" onclick="closeHelpPopup()"
+          class="px-4 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-600 text-white text-xs font-bold cursor-pointer">
+          Compris
+        </button>
+      </div>
+    </div>
+  </div>

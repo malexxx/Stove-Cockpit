@@ -4,14 +4,19 @@
 <section id="tab-control" class="space-y-1 sm:space-y-2 overflow-hidden overscroll-none touch-pan-x">
   <div id="triarc-cockpit-card" class="w-full max-w-[460px] mx-auto overflow-hidden relative select-none">
 
-    <!-- Indicateurs des 3 écrans (SX | Poêle | DX) -->
-    <div id="triarc-screen-dots" class="pt-1 pb-0.5 flex items-center justify-center gap-2">
-      <button type="button" onclick="goToTriArcZone('SX')" id="triarc-dot-sx"
-        class="w-2 h-2 rounded-full bg-slate-700 transition-all" title="Canalisation Gauche (SX)"></button>
-      <button type="button" onclick="goToTriArcZone('AMB')" id="triarc-dot-amb"
-        class="w-4 h-2 rounded-full bg-amber-400 transition-all" title="Poêle / Salon (AMB)"></button>
-      <button type="button" onclick="goToTriArcZone('DX')" id="triarc-dot-dx"
-        class="w-2 h-2 rounded-full bg-slate-700 transition-all" title="Canalisation Droite (DX)"></button>
+    <!-- Indicateurs des 3 écrans (SX | Poêle | DX) + Aide Cockpit -->
+    <div class="pt-1 pb-0.5 flex items-center justify-center gap-2 relative">
+      <div id="triarc-screen-dots" class="flex items-center justify-center gap-2">
+        <button type="button" onclick="goToTriArcZone('SX')" id="triarc-dot-sx"
+          class="w-2 h-2 rounded-full bg-slate-700 transition-all" title="Canalisation Gauche (SX)"></button>
+        <button type="button" onclick="goToTriArcZone('AMB')" id="triarc-dot-amb"
+          class="w-4 h-2 rounded-full bg-amber-400 transition-all" title="Poêle / Salon (AMB)"></button>
+        <button type="button" onclick="goToTriArcZone('DX')" id="triarc-dot-dx"
+          class="w-2 h-2 rounded-full bg-slate-700 transition-all" title="Canalisation Droite (DX)"></button>
+      </div>
+      <button type="button" onclick="openHelpPopup('cockpit_guide', event)"
+        class="w-5 h-5 rounded-full bg-slate-900 hover:bg-sky-900/70 text-sky-300 border border-slate-700 hover:border-sky-500/70 text-[10px] font-bold flex items-center justify-center transition cursor-pointer"
+        title="Guide des commandes (MAN 41°C, PS Auto, P0..P8, Éco, Silence)" aria-label="Aide Cockpit">?</button>
     </div>
 
     <!-- Carrousel Horizontal Tactile (Swipe Gauche / Droite : SX ⇄ Poêle ⇄ DX) -->

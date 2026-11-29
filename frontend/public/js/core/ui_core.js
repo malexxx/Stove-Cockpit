@@ -745,3 +745,202 @@ window.addEventListener("error", (e) => {
 window.addEventListener("unhandledrejection", (e) => {
   reportClientError("PROMISE", e.reason?.message || String(e.reason));
 });
+
+// =============================================================================
+// POPUPS EXPLICATIVES CONTEXTUELLES (?) POUR LES ÉLÉMENTS NON EXPLICITES
+// =============================================================================
+const HELP_TOPICS = {
+  conn_chain: {
+    icon: "🔗",
+    badge: "Liaison & Modes",
+    title: "Chaîne de connexion (App · Conteneur · Poêle)",
+    paragraphs: [
+      "Cette pilule affiche en temps réel par où passent les lectures et commandes vers votre poêle :",
+      "• Vert : liaison active (App / Navigateur → Conteneur Docker LAN → Cloud Agua IOT ou Passerelle ESP32 locale).",
+      "• Bleu (flèche pontée) : Repli 4G/5G actif. Lorsque vous quittez votre Wi-Fi local, l'application contourne automatiquement le conteneur et interroge directement le Cloud Agua IOT.",
+      "• Ambre : Mode Démo ou Simulation 2R2C actif.",
+    ],
+    tip: "💡 En pratique : touchez cette pilule pour ouvrir les réglages de liaison, ou l'icône de droite pour forcer une lecture immédiate.",
+  },
+  cockpit_guide: {
+    icon: "🎮",
+    badge: "Cockpit Pilotage",
+    title: "Comprendre les commandes : MAN (41 °C), PS, P0..P8 & Modes",
+    paragraphs: [
+      "• Consigne 41 °C = MAN : désactive la régulation thermostatique sur la zone. Le poêle chauffe à la puissance manuelle choisie sans chercher à couper sur température.",
+      "• Ventilation PS (Pro System / Auto) : le poêle ajuste automatiquement la soufflerie proportionnellement à la puissance de flamme réelle. V1..V7 fixe la vitesse ; 0 coupe le ventilateur (si autorisé sur votre modèle).",
+      "• Puissance plafonnée P1..P7 vs Réel (P0 / P8) : en mode Auto, votre réglage fixe le plafond autorisé et le poêle peut descendre jusqu'au ralenti P0 quand la consigne est atteinte, ou monter en P8 avec le Boost (Powerful).",
+      "• Éco (Comfort Clima) : éteint complètement le poêle après temporisation (phase 8 ECO STOP) puis le rallume automatiquement (phase 9 STAND BY) dès que la température repasse sous le delta configuré.",
+      "• Mode Silence ! : minuterie intelligente (côté conteneur Mode +) qui bascule les consignes en hors-gel 7 °C et ventilations à 0, puis restaure automatiquement l'état initial à la fin du compte à rebours.",
+    ],
+    tip: "💡 En pratique : en cas de modifications multiples sur les cadrans, la barre orange en bas regroupe vos réglages avant envoi groupé afin d'économiser les écritures EEPROM.",
+  },
+  pellets_hopper_q: {
+    icon: "🪵",
+    badge: "Métrologie Granulés",
+    title: "Jauge gravimétrique de trémie & État « ? »",
+    paragraphs: [
+      "Les poêles Micronova ne possèdent pas de capteur ultrason de niveau : ils disposent uniquement d'un contact de trappe et, selon les versions, d'une sonde de niveau bas calibrée vers 12 % (réserve).",
+      "Lorsqu'une ouverture de trappe ou une alarme AL02/AL03 (manque granulés) est détectée, la jauge affiche « ? » jusqu'à ce que vous confirmiez si vous avez versé +1 sac (15 kg), +2 sacs (30 kg) ou fait le plein 100 %.",
+    ],
+    tip: "💡 En pratique : utilisez l'Assistant Calibration (/calibration) sur 1 ou 2 sacs pour que le facteur k_intrinsic s'ajuste automatiquement à la densité réelle de votre marque de granulés.",
+  },
+  pellets_dju_wcp: {
+    icon: "📈",
+    badge: "Prévision Conforme",
+    title: "DJU COSTIC, Facteur k_intrinsic & Intervalle [P10, P50, P90]",
+    paragraphs: [
+      "• DJU (Degrés-Jours Unifiés base 19 °C) : mesure l'écart de température extérieure sur la journée. Plus le DJU est élevé, plus la déperdition du logement augmente.",
+      "• k_intrinsic (Ancre 12 %) : multiplicateur appris par comparaison entre la consommation théorique et le passage réel sur l'ancre réserve 12 % ou la fin de sac.",
+      "• Intervalle [P10, P50, P90] (Conformal Prediction) : encadre votre consommation probable des 7 prochains jours et la date de rupture de stock avec une marge de certitude calibrée sur vos journées passées.",
+    ],
+    tip: "💡 En pratique : si vous avez chauffé une journée avec votre chauffage secondaire, marquez-la « Journée sur appoint » pour ne pas fausser l'apprentissage granulés.",
+  },
+  chrono_slots: {
+    icon: "🕒",
+    badge: "Programmateur Micronova",
+    title: "Plages P1..P4, Pas de 10 min & Masque de Jours",
+    paragraphs: [
+      "Le programmateur hebdomadaire interne de la carte Micronova comporte 4 créneaux indépendants (P1 à P4) encodés par pas de 10 minutes (0 = 00:00, 143 = 23:50, 144 = désactivé/OFF).",
+      "Chaque plage définit les jours actifs (Lun..Dim), une puissance cible, une consigne Salon et des consignes/vitesses dédiées pour les canalisations SX et DX. L'interrupteur général (OFF/ON) active ou suspend l'exécution du Chrono dans le poêle.",
+    ],
+    tip: "💡 En pratique : évitez de chevaucher deux plages le même jour sur des consignes différentes ; l'onglet Copilote vérifie automatiquement la cohérence de vos créneaux.",
+  },
+  supervision_panes: {
+    icon: "📊",
+    badge: "Supervision Temps Réel",
+    title: "Volets Synchronisés, Cycle #0..#11 & Sentinelle 32768",
+    paragraphs: [
+      "Les graphiques synchronisent sur le même axe temporel : températures (ambiance, SX/DX, fumées), puissance réelle & RPM extracteur, rubans d'état (Auto/Éco/Boost/Silence) et défauts/contacts thermostats.",
+      "• Cycles #0 à #11 : 0=OFF, 1..4=Check-up/Préchauffage/Chargement/Allumage, 5=Travail, 6=Nettoyage brasier, 7=Refroidissement, 8=Eco-Stop, 9=Stand-By, 10..11=Alarme.",
+      "• Sentinelle 32768 (0x8000) : code matériel Micronova signalant une lecture sonde invalide ou déconnectée. Stove Cockpit filtre ces pics pour ne jamais corrompre vos moyennes ni déclencher de fausses alertes.",
+    ],
+    tip: "💡 En pratique : basculez la plage (3h à 3M) pour comparer la stabilité de la flamme ou exporter l'ensemble des registres en CSV Excel.",
+  },
+  advisor_2r2c: {
+    icon: "🏠",
+    badge: "Modèle Physique 2R2C",
+    title: "Inertie thermique τ_slow (h) & Déperditions H_eff (W/K)",
+    paragraphs: [
+      "Le jumeau thermique 2R2C modélise votre habitation avec deux capacités thermiques (air intérieur rapide + masse des murs lente) identifiées passivement par moindres carrés récursifs (RLS) sur vos cycles de chauffe et de refroidissement.",
+      "• τ_slow (h) : temps caractéristique de refroidissement de votre logement sans chauffage. Plus τ_slow est grand, plus votre maison garde la chaleur.",
+      "• H_eff (W/K) : déperdition thermique globale par degré d'écart entre l'intérieur et l'extérieur (inclut l'effet du vent et les apports solaires façade).",
+    ],
+    tip: "💡 En pratique : ce jumeau sert à estimer le temps exact de préchauffage, détecter une fenêtre ouverte et alimenter le simulateur « Et si… » sans jamais écrire sur le poêle.",
+  },
+  advisor_whatif: {
+    icon: "⚡",
+    badge: "Simulateur Prédictif",
+    title: "Simulateur « Et si… » & Audit Chrono",
+    paragraphs: [
+      "Le simulateur évalue en 100 % lecture seule l'impact énergétique et financier annuel d'un changement de consigne (±°C), d'une stratégie (Chrono 2 plages vs P0 continu vs Comfort Clima) ou d'un réglage de ventilation.",
+      "L'Audit Chrono analyse vos créneaux P1..P4 stockés sur la carte : durée trop courte (< 45 min entraînant encrassement et usure de bougie), chevauchements ou consignes excessives.",
+    ],
+    tip: "💡 En pratique : testez -1 °C ou le passage en ventilation Auto PS avant de modifier vos habitudes — aucun ordre n'est envoyé au poêle.",
+  },
+  advisor_arbitrage: {
+    icon: "⚖️",
+    badge: "Arbitrage Énergétique",
+    title: "Granulés vs Appoint (Gaz / Fioul / PAC COP dynamique / Tempo)",
+    paragraphs: [
+      "Compare le coût réel du kWh utile rendu entre vos granulés (rendement combustion estimé) et votre chauffage secondaire configuré (Gaz condensation, Fioul, Élec Base/HP-HC, EDF Tempo ou Pompe à Chaleur).",
+      "Pour une PAC, le COP réel est ajusté dynamiquement selon la température extérieure du jour afin d'identifier la température de bivalence T_biv en dessous de laquelle le poêle à granulés devient plus économique.",
+    ],
+    tip: "💡 En pratique : si vous avez un contrat EDF Tempo, activez la case dans « Profil logement » pour recevoir la veille à 18 h l'alerte Jour Rouge.",
+  },
+  advisor_health: {
+    icon: "🛡️",
+    badge: "Santé & Aéraulique",
+    title: "K_aero (Tirage Coaxial), Rendement Siegert & Précurseurs AL02..AL18",
+    paragraphs: [
+      "• K_aero compensé du vent : relie la dépression (Pa) au carré du régime extracteur (RPM²), corrigé de l'effet quadratique du vent extérieur. Une dérive progressive trahit un encrassement du conduit ou du té tampon.",
+      "• Rendement de Siegert : estime les pertes sensibles aux fumées à partir de l'écart T_fumées − T_ambiante. Une hausse anormale signale un échangeur tubulaire à nettoyer (tirettes).",
+      "• EWMA / CUSUM & RUL (Theil-Sen) : détectent les dérives lentes sur 18+ jours et estiment le nombre de jours restants (RUL) avant d'atteindre les seuils critiques sur 6 familles d'alarmes (AL02..AL18).",
+    ],
+    tip: "💡 En pratique : après un ramonage ou nettoyage échangeur enregistré dans le carnet légal, la ligne de base s'auto-réinitialise pour repartir sur un conduit propre.",
+  },
+  settings_comm_modes: {
+    icon: "📡",
+    badge: "Modes de Liaison",
+    title: "Cloud Agua IOT vs Passerelle UART ESP32 vs Mode Autonome",
+    paragraphs: [
+      "• Cloud Agua IOT : interroge les serveurs Micronova utilisés par votre marque (Nobis, Piazzetta, Ravelli, Moretti...). Fonctionne immédiatement sans matériel supplémentaire.",
+      "• Passerelle UART Locale ESP32 (Conteneur) : dialogue directement en réseau local sur le port série du poêle, sans dépendance Internet ni latence Cloud.",
+      "• Mode Autonome (App) vs Mode « + » (Conteneur) : l'application fonctionne sans serveur en pilotage direct, et s'enrichit (historique 24/7, Pellets DJU, Copilote, Matter, Silence temporisé) dès qu'un conteneur Docker est associé.",
+    ],
+    tip: "💡 En pratique : en déplacement hors LAN, l'app mobile bascule automatiquement en Repli Cloud sans intervention.",
+  },
+  settings_trim_pa: {
+    icon: "⚖️",
+    badge: "Tarages Mélange P/A",
+    title: "Tarage Vis Granulés (-5 %..+5 %) & Prise d'Air Fumées",
+    paragraphs: [
+      "• Offset 70 (Vis Pellet) : ajuste la durée d'alimentation de la vis sans fin entre -5 % et +5 % lorsque vos granulés ont un pouvoir calorifique ou une densité légèrement différente de la référence.",
+      "• Offset 71 (Extracteur Fumées) : ajuste le régime de l'extracteur pour compenser un conduit très tirant (trop de Pa / flamme courte) ou un conduit peu tirant (flamme molle / suie).",
+    ],
+    tip: "💡 En pratique : ne modifiez ces tarages qu'après au moins 30 min de fonctionnement stable ou en suivant la recommandation d'évaluation par lot (180 min).",
+  },
+  settings_matter_mqtt: {
+    icon: "🏠",
+    badge: "Domotique Locale",
+    title: "Pont Matter (UDP 5540) vs MQTT Auto-Discovery (Home Assistant)",
+    paragraphs: [
+      "• Matter (Google Home / Apple Maison / Home Assistant) : expose votre poêle comme un thermostat natif 100 % local via QR Code, sans cloud intermédiaire ni ouverture de port Internet.",
+      "• MQTT Auto-Discovery : publie automatiquement la télémétrie temps réel et les indicateurs analytiques du Copilote (k_intrinsic, K_aero, RUL, prévision P50) vers votre broker Home Assistant (strictement en lecture seule).",
+    ],
+    tip: "💡 En pratique : si Matter s'exécute sous Docker Linux, utilisez `--network host` afin que mDNS (Bonjour/Avahi) soit visible sur tout votre réseau Wi-Fi.",
+  },
+  settings_eeprom_wear: {
+    icon: "🔒",
+    badge: "Sécurité Matérielle",
+    title: "Garantie 100 % Lecture Seule & Protection EEPROM Micronova",
+    paragraphs: [
+      "Les cartes Micronova stockent les consignes et programmes dans une mémoire EEPROM dont le nombre de cycles d'écriture est matériellement limité (~100 000 cycles).",
+      "Pour préserver la durée de vie de votre carte mère : les modules Copilote, Supervision, Arbitrage et MQTT sont strictement 100 % en lecture seule (aucune écriture automatique n'est jamais envoyée sans action explicite de votre part), et les commandes répétées identiques sont dédupliquées.",
+    ],
+    tip: "💡 En pratique : l'audit quotidien de l'accordéon Système surveille le compteur d'écritures EEPROM du jour.",
+  },
+};
+
+function openHelpPopup(topicKey, ev) {
+  if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
+  const topic = HELP_TOPICS[topicKey];
+  if (!topic) return;
+  const modal = document.getElementById("help-popup-modal");
+  if (!modal) return;
+  const iconEl = document.getElementById("help-popup-icon");
+  const badgeEl = document.getElementById("help-popup-badge");
+  const titleEl = document.getElementById("help-popup-title");
+  const bodyEl = document.getElementById("help-popup-body");
+  const tipEl = document.getElementById("help-popup-tip");
+
+  if (iconEl) iconEl.textContent = topic.icon || "💡";
+  if (badgeEl) badgeEl.textContent = topic.badge || "Aide";
+  if (titleEl) titleEl.textContent = topic.title || "Explication";
+  if (bodyEl) {
+    bodyEl.innerHTML = (topic.paragraphs || [])
+      .map((p) => `<p>${escapeHtml(p)}</p>`)
+      .join("");
+  }
+  if (tipEl) {
+    if (topic.tip) {
+      tipEl.textContent = topic.tip;
+      tipEl.classList.remove("hidden");
+    } else {
+      tipEl.textContent = "";
+      tipEl.classList.add("hidden");
+    }
+  }
+  modal.classList.remove("hidden");
+}
+
+function closeHelpPopup() {
+  const modal = document.getElementById("help-popup-modal");
+  if (modal) modal.classList.add("hidden");
+}
+
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape") {
+    closeHelpPopup();
+  }
+});

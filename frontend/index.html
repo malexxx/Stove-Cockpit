@@ -127,6 +127,9 @@
           </span>
         </button>
       </div>
+      <button type="button" onclick="openHelpPopup('conn_chain', event)"
+        class="ml-1.5 w-6 h-6 rounded-full bg-gray-900 hover:bg-sky-900/70 text-sky-300 border border-gray-700 hover:border-sky-500/70 text-[11px] font-bold flex items-center justify-center transition cursor-pointer shrink-0"
+        title="Comprendre les icônes de liaison et le Repli Cloud" aria-label="Aide liaison">?</button>
     </div>
   </header>
 
@@ -256,6 +259,11 @@
               <p class="text-[11px] text-gray-400">Touchez une section pour l'ouvrir — un seul bloc reste déplié à la fois</p>
             </div>
           </div>
+          <button type="button" onclick="openOnboardingModal(false)"
+            class="px-3 py-1.5 rounded-xl bg-indigo-950/80 hover:bg-indigo-900 text-indigo-200 border border-indigo-600/60 text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer shrink-0"
+            title="Relancer l'assistant d'initialisation ou basculer vers le Mode Démo">
+            <span>🧭</span><span>Assistant / Démo</span>
+          </button>
         </div>
 
         <!-- Barre de recherche rapide -->

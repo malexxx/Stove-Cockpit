@@ -119,10 +119,10 @@ def extract_chrono_fields(r_val: dict[str, float], raw_buf: dict[int, float] | N
     """Extrait les champs Chrono Hebdomadaire P1..P4 depuis le buffer matériel ou le catalogue r_val."""
     buf = raw_buf or {}
     specs = [
-        (1, 33164, 48, 63, 127, 7, 19.0),
-        (2, 33184, 126, 138, 127, 7, 19.0),
-        (3, 33204, 144, 144, 0, 7, 20.0),
-        (4, 33224, 144, 144, 0, 7, 20.0),
+        (1, 33164, 144, 144, 0, 4, 7.0),
+        (2, 33184, 144, 144, 0, 4, 7.0),
+        (3, 33204, 144, 144, 0, 4, 7.0),
+        (4, 33224, 144, 144, 0, 4, 7.0),
     ]
     out: dict[str, Any] = {
         "chrono_week_enable": int(buf.get(33162, r_val.get("chrono_week_enable_set", 0))),
@@ -657,7 +657,7 @@ def build_offline_record(
     if prev.get("status_code") != -1:
         db_log("ERROR", "COMMUNICATION", _comm_status["last_error"], comm_mode)
 
-    prev_hopper = float(prev.get("pellet_hopper_pct") or 78.0)
+    prev_hopper = float(prev["pellet_hopper_pct"]) if prev.get("pellet_hopper_pct") is not None else -1.0
     prev_date_str = str(prev.get("timestamp") or "")[:10]
     daily_kg = float(prev.get("pellet_daily_kg") or 0.0) if prev_date_str == now_str[:10] else 0.0
     record: dict[str, Any] = {c: None for c in TELEMETRY_COLUMNS.keys() if c != "id"}
@@ -673,9 +673,9 @@ def build_offline_record(
         "stove_clock_str": str(prev.get("stove_clock_str") or "--:--"),
         "pellet_hopper_pct": prev_hopper,
         "pellet_daily_kg": daily_kg,
-        "cat_service_hours": float(r_val.get("cat_service_hours", 1420.0)),
-        "total_work_hours": float(prev.get("total_work_hours") or 2840.0),
-        "ignitions_count": int(prev.get("ignitions_count") or 612),
+        "cat_service_hours": float(prev["cat_service_hours"]) if prev.get("cat_service_hours") is not None else float(r_val.get("cat_service_hours", 0.0)),
+        "total_work_hours": float(prev.get("total_work_hours") or 0.0),
+        "ignitions_count": int(prev.get("ignitions_count") or 0),
         "weather_temp_ext": weather["weather_temp_ext"],
         "weather_humidity": weather["weather_humidity"],
         "weather_wind_kmh": weather["weather_wind_kmh"],
@@ -685,7 +685,7 @@ def build_offline_record(
         "pellet_step_kg": 0.0,
         "useful_power_w": 0.0,
         "sensor_glitch_mask": 0,
-        "runway_days_est": float(prev.get("runway_days_est") or 15.0),
+        "runway_days_est": float(prev.get("runway_days_est") or 0.0),
         "flame_delta_avg": None,
         "dep_delta_avg": None,
         "raw_buffer_json": "{}",

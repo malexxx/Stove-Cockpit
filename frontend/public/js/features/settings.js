@@ -57,10 +57,9 @@ function toggleSettingsAccordion(accId, forceOpen = false) {
     }
   } else if (accId === "conn") {
     updateConfigModalFields();
-  } else if (accId === "zones") {
-    updateDuctChevronPreview();
   } else if (accId === "cockpit_ui") {
     if (typeof renderCockpitUiSettingsGrid === "function") renderCockpitUiSettingsGrid();
+    updateSettingsAccordionSummaries();
   } else if (accId === "system") {
     loadStorageStatus();
     loadUpdateStatus();
@@ -80,10 +79,6 @@ function _isSettingsAccordionAllowedInMode(item) {
   if (req === "container-host" && !servedByContainer) return false;
   if (req === "standalone-only" && hidePlusTeaser) return false;
   if (req === "client-app" && servedByContainer) return false;
-  if (item.dataset.accId === "zones") {
-    const caps = typeof getActiveCapabilities === "function" ? getActiveCapabilities() : null;
-    if (caps && Array.isArray(caps.ducts) && caps.ducts.length === 0) return false;
-  }
   return true;
 }
 
@@ -119,49 +114,40 @@ function filterSettingsAccordions(query) {
   }
 }
 
-function updateDuctChevronPreview() {
-  const leftInp = document.getElementById("cfg-duct-left-name");
-  const rightInp = document.getElementById("cfg-duct-right-name");
-  const sx = (leftInp && leftInp.value.trim()) ? leftInp.value.trim() : getDuctName("SX");
-  const dx = (rightInp && rightInp.value.trim()) ? rightInp.value.trim() : getDuctName("DX");
-
-  const prevSx = document.getElementById("preview-chevron-sx-name");
-  const prevDx = document.getElementById("preview-chevron-dx-name");
-  if (prevSx) prevSx.textContent = sx;
-  if (prevDx) prevDx.textContent = dx;
-
-  const sumZones = document.getElementById("acc-sum-zones");
-  if (sumZones) sumZones.textContent = `${sx} • ${dx}`;
-
-  // Hydrate les valeurs télémétriques des chevrons simulés avec les données réelles du poêle
-  const realSx = latestData && latestData.duct_left_temp != null ? formatMeasuredTemp(latestData.duct_left_temp, 17) : "17";
-  const spSx = getRegVal("duct_left_setpoint", 20);
-  const fanSx = getRegVal("duct_left_speed", 8);
-  const realDx = latestData && latestData.duct_right_temp != null ? formatMeasuredTemp(latestData.duct_right_temp, 17) : "17";
-  const spDx = getRegVal("duct_right_setpoint", 20);
-  const fanDx = getRegVal("duct_right_speed", 8);
-
-  const fmtFan = (v) => (Number(v) === 0 ? "OFF" : Number(v) >= 8 ? "AUTO" : `V${v}`);
-  const fmtSp = (v) => (Number(v) >= 41 ? "MAX" : `${v}°`);
-
-  const sxFanEl = document.getElementById("preview-chevron-sx-fan");
-  const sxTempEl = document.getElementById("preview-chevron-sx-temp");
-  const dxFanEl = document.getElementById("preview-chevron-dx-fan");
-  const dxTempEl = document.getElementById("preview-chevron-dx-temp");
-
-  if (sxFanEl) sxFanEl.textContent = fmtFan(fanSx);
-  if (sxTempEl) sxTempEl.innerHTML = `${escapeHtml(realSx)}° <span class="text-cyan-400">→</span> <span class="text-cyan-200">${escapeHtml(fmtSp(spSx))}</span>`;
-  if (dxFanEl) dxFanEl.textContent = fmtFan(fanDx);
-  if (dxTempEl) dxTempEl.innerHTML = `${escapeHtml(realDx)}° <span class="text-sky-400">→</span> <span class="text-sky-200">${escapeHtml(fmtSp(spDx))}</span>`;
-}
-
 function resetDuctNamesDefault() {
   const leftInp = document.getElementById("cfg-duct-left-name");
   const rightInp = document.getElementById("cfg-duct-right-name");
   if (leftInp) leftInp.value = "SX";
   if (rightInp) rightInp.value = "DX";
   isSettingsFormDirty = true;
-  updateDuctChevronPreview();
+  updateSettingsAccordionSummaries();
+}
+
+async function saveDuctNamesQuick() {
+  const leftInp = document.getElementById("cfg-duct-left-name");
+  const rightInp = document.getElementById("cfg-duct-right-name");
+  const ductLeft = (leftInp && leftInp.value.trim()) ? leftInp.value.trim().slice(0, 20) : "SX";
+  const ductRight = (rightInp && rightInp.value.trim()) ? rightInp.value.trim().slice(0, 20) : "DX";
+  try {
+    const j = await window.stoveProvider.saveSettings({
+      duct_left_name: ductLeft,
+      duct_right_name: ductRight,
+    });
+    if (j?.settings && typeof currentSettings === "object") {
+      Object.assign(currentSettings, j.settings);
+    } else if (typeof currentSettings === "object") {
+      currentSettings.duct_left_name = ductLeft;
+      currentSettings.duct_right_name = ductRight;
+    }
+    isSettingsFormDirty = false;
+    applyDuctNamesAcrossUI();
+    updateSettingsAccordionSummaries();
+    if (typeof renderTriArcCockpit === "function") renderTriArcCockpit();
+    if (typeof renderChronoCards === "function") renderChronoCards();
+    showToast(`Noms enregistrés : ${ductLeft} / ${ductRight}`);
+  } catch (err) {
+    showToast("Erreur : " + (err?.message || "Échec de l'enregistrement des canalisations"), true);
+  }
 }
 
 async function locateWeatherFromBrowser() {
@@ -244,15 +230,19 @@ async function locateWeatherFromBrowser() {
 }
 
 function updateSettingsAccordionSummaries() {
-  // 0. Interface de Pilotage
+  // 0. Interface de Pilotage & Canalisations SX / DX
+  const leftInp = document.getElementById("cfg-duct-left-name");
+  const rightInp = document.getElementById("cfg-duct-right-name");
+  const sx = (leftInp && leftInp.value.trim()) ? leftInp.value.trim() : getDuctName("SX");
+  const dx = (rightInp && rightInp.value.trim()) ? rightInp.value.trim() : getDuctName("DX");
+  const caps = typeof getActiveCapabilities === "function" ? getActiveCapabilities() : null;
+  const hasDucts = !caps || !Array.isArray(caps.ducts) || caps.ducts.length > 0;
   const sumCockpitUi = document.getElementById("acc-sum-cockpit-ui");
   if (sumCockpitUi && typeof getActiveCockpitUiMode === "function" && typeof getCockpitUiMeta === "function") {
     const uiMeta = getCockpitUiMeta(getActiveCockpitUiMode());
-    sumCockpitUi.textContent = `${uiMeta.num === 0 ? "★" : `#${uiMeta.num}`} ${uiMeta.name} • ${uiMeta.badge}`;
+    const ductsSuffix = hasDucts ? ` • ${sx} / ${dx}` : "";
+    sumCockpitUi.textContent = `${uiMeta.num === 0 ? "★" : `#${uiMeta.num}`} ${uiMeta.name} • ${uiMeta.badge}${ductsSuffix}`;
   }
-
-  // 1. Zones SX / DX
-  updateDuctChevronPreview();
 
   // 2. Liaison Poêle (conditionné au mode actif)
   const appMode = window.stoveProvider ? window.stoveProvider.getMode() : "standalone";
@@ -285,9 +275,9 @@ function updateSettingsAccordionSummaries() {
   const bagsEl = document.getElementById("cfg-bags-stock");
   const priceEl = document.getElementById("cfg-bag-price");
   const hopperEl = document.getElementById("cfg-hopper-capacity");
-  const bags = (bagsEl && bagsEl.value !== "") ? bagsEl.value : (currentSettings.pellet_bags_stock ?? "40");
-  const price = (priceEl && priceEl.value !== "") ? priceEl.value : (currentSettings.pellet_bag_price_eur || "4.80");
-  const hopper = (hopperEl && hopperEl.value !== "") ? hopperEl.value : (currentSettings.hopper_capacity_kg || "30");
+  const bags = (bagsEl && bagsEl.value !== "") ? bagsEl.value : (currentSettings.pellet_bags_stock ?? "0");
+  const price = (priceEl && priceEl.value !== "") ? priceEl.value : (currentSettings.pellet_bag_price_eur || "--");
+  const hopper = (hopperEl && hopperEl.value !== "") ? hopperEl.value : (currentSettings.hopper_capacity_kg || "--");
   const sumPellets = document.getElementById("acc-sum-pellets");
   if (sumPellets) sumPellets.textContent = `${bags} sacs (${price} €) • Trémie ${hopper} kg`;
 
@@ -381,7 +371,7 @@ function openConfigModal(highlightFieldId = null) {
   switchTab("tab-installer");
 
   if (highlightFieldId) {
-    let targetAcc = "zones";
+    let targetAcc = "cockpit_ui";
     if (["cfg-city", "cfg-lat", "cfg-lon"].includes(highlightFieldId)) {
       targetAcc = "weather";
     } else if (["cfg-bags-stock", "cfg-bag-price", "cfg-hopper-capacity"].includes(highlightFieldId)) {
@@ -392,9 +382,7 @@ function openConfigModal(highlightFieldId = null) {
       targetAcc = "plus";
     } else if (["cfg-matter-enabled", "cfg-matter-name", "cfg-matter-port", "cfg-webhook"].includes(highlightFieldId)) {
       targetAcc = "domotic";
-    } else if (["cfg-duct-left-name", "cfg-duct-right-name"].includes(highlightFieldId)) {
-      targetAcc = "zones";
-    } else if (highlightFieldId === "cfg-cockpit-ui-mode") {
+    } else if (["cfg-duct-left-name", "cfg-duct-right-name", "cfg-cockpit-ui-mode"].includes(highlightFieldId)) {
       targetAcc = "cockpit_ui";
     }
     toggleSettingsAccordion(targetAcc, true);

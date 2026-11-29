@@ -179,7 +179,25 @@ class TestSecurityHardening(BugBountyTestCase):
         self.assertIn("FROM node:26-trixie-slim AS node-builder", dockerfile)
         self.assertIn("FROM python:3.12-slim-trixie", dockerfile)
         self.assertIn('"setuptools>=84.1.0"', dockerfile)
+        self.assertIn("ensurepip/_bundled/setuptools*.whl", dockerfile)
         self.assertIn('org.opencontainers.image.licenses="MIT"', dockerfile)
+
+        with open(os.path.join(BASE_DIR, "requirements.txt"), encoding="utf-8") as f:
+            reqs = f.read()
+        self.assertIn("setuptools>=84.1.0", reqs)
+
+        repo_root = os.path.dirname(BASE_DIR)
+        wf_ci = os.path.join(repo_root, ".github", "workflows", "ci.yml")
+        if os.path.isfile(wf_ci):
+            with open(wf_ci, encoding="utf-8") as f:
+                ci_yml = f.read()
+            self.assertIn('"setuptools>=84.1.0"', ci_yml)
+
+        gitignore_path = os.path.join(repo_root, ".gitignore")
+        with open(gitignore_path, encoding="utf-8") as f:
+            gitignore = f.read()
+        for mobile_ext in ("*.apk", "*.aab", "*.ipa"):
+            self.assertIn(mobile_ext, gitignore)
         self.assertIn('org.opencontainers.image.source="https://github.com/malexxx/Stove-Cockpit"', dockerfile)
         self.assertIn("tini", dockerfile)
         self.assertIn("util-linux", dockerfile)

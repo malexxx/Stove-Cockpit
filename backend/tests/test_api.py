@@ -411,3 +411,26 @@ class TestAPIEndpoints(SimulationApiTestCase):
         resp_invalid = self.client.post("/api/settings", json={"cockpit_ui_mode": "unknown_mode"})
         self.assertEqual(resp_invalid.status_code, 200)
         self.assertEqual(resp_invalid.json()["settings"]["cockpit_ui_mode"], "triarc")
+
+    def test_neutral_container_defaults_and_setup_completed(self):
+        """Vérifie l'absence de données utilisateur arbitraires par défaut et le drapeau setup_completed."""
+        from config import DEFAULT_REGISTERS_CATALOG
+        from database.migrations import _build_default_settings
+
+        defaults = _build_default_settings()
+        self.assertEqual(defaults["setup_completed"], "0")
+        self.assertEqual(defaults["pellet_bags_stock"], "0")
+        self.assertEqual(defaults["hopper_capacity_kg"], "")
+        self.assertEqual(defaults["pellet_bag_price_eur"], "")
+        self.assertEqual(defaults["weather_city"], "")
+        self.assertEqual(defaults["local_gateway_url"], "")
+
+        regs_by_key = {r["reg_key"]: r["default_val"] for r in DEFAULT_REGISTERS_CATALOG}
+        self.assertEqual(regs_by_key["chrono_p1_start_set"], 144)
+        self.assertEqual(regs_by_key["chrono_p1_days_mask"], 0)
+        self.assertEqual(regs_by_key["chrono_p2_days_mask"], 0)
+        self.assertEqual(regs_by_key["temp_amb_setpoint"], 7)
+
+        resp = self.client.post("/api/settings", json={"setup_completed": "1"})
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["settings"]["setup_completed"], "1")

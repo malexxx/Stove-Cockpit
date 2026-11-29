@@ -34,11 +34,11 @@ function applyModeVisibility() {
     updateConfigModalFields();
   }
 
-  // Adapter l'accordéon Canalisations selon les capacités détectées du poêle
+  // Adapter la section Canalisations SX / DX selon les capacités détectées du poêle
   const caps = typeof getActiveCapabilities === "function" ? getActiveCapabilities() : null;
-  const zonesAcc = document.querySelector('.settings-acc-item[data-acc-id="zones"]');
-  if (zonesAcc && caps && Array.isArray(caps.ducts)) {
-    zonesAcc.classList.toggle("hidden", caps.ducts.length === 0);
+  const ductsBox = document.getElementById("cockpit-ui-ducts-rename-box");
+  if (ductsBox && caps && Array.isArray(caps.ducts)) {
+    ductsBox.classList.toggle("hidden", caps.ducts.length === 0);
   }
 
   // Rediriger si l'onglet actif n'est pas autorisé dans le mode courant
@@ -119,7 +119,7 @@ function populateBrandSelects() {
   const pm = window.stoveProvider;
   if (!pm || typeof pm.getBrands !== "function") return;
   const brands = pm.getBrands();
-  for (const id of ["onb-brand", "cfg-agua-brand"]) {
+  for (const id of ["onb-brand", "onb-srv-brand", "cfg-agua-brand"]) {
     const sel = document.getElementById(id);
     if (!sel) continue;
     const prev = sel.value;
@@ -135,7 +135,29 @@ function populateBrandSelects() {
     }
   }
   onOnboardingBrandChange();
+  onOnboardingSrvBrandChange();
   onSettingsBrandChange();
+}
+
+function onOnboardingSrvCommChange() {
+  const mode = document.getElementById("onb-srv-comm-mode")?.value || "agua_cloud";
+  const isAgua = mode === "agua_cloud";
+  const brandWrap = document.getElementById("onb-srv-brand-wrap");
+  const aguaBox = document.getElementById("onb-srv-agua-fields");
+  const gwBox = document.getElementById("onb-srv-gw-fields");
+  if (brandWrap) brandWrap.classList.toggle("hidden", !isAgua);
+  if (aguaBox) aguaBox.classList.toggle("hidden", !isAgua);
+  if (gwBox) gwBox.classList.toggle("hidden", isAgua);
+}
+
+function onOnboardingSrvBrandChange() {
+  const sel = document.getElementById("onb-srv-brand");
+  const hopperInp = document.getElementById("onb-srv-hopper");
+  if (!sel || !hopperInp) return;
+  const preset = window.stoveProvider?.getBrandPreset?.(sel.value);
+  if (preset && !hopperInp.dataset.userEdited && !hopperInp.value) {
+    hopperInp.value = String(preset.default_hopper_kg || 35);
+  }
 }
 
 function onOnboardingBrandChange() {
@@ -195,7 +217,7 @@ function populatePlusAndBrandSettings(s) {
   const brandHdrEl = document.getElementById("cfg-agua-brand-header");
   if (brandHdrEl && src.agua_brand_header !== undefined) brandHdrEl.value = src.agua_brand_header || "";
   const hopEl = document.getElementById("cfg-hopper-capacity");
-  if (hopEl && src.hopper_capacity_kg !== undefined) hopEl.value = src.hopper_capacity_kg || 35;
+  if (hopEl && src.hopper_capacity_kg !== undefined) hopEl.value = src.hopper_capacity_kg || "";
 
   const appModeEl = document.getElementById("cfg-app-mode");
   if (appModeEl) appModeEl.value = prefs.app_mode || (pm?.isContainerActive?.() ? "container" : "standalone");
@@ -211,13 +233,72 @@ function populatePlusAndBrandSettings(s) {
   onSettingsBrandChange();
 }
 
+function _prefillOnboardingContainerFields() {
+  const s = (typeof currentSettings === "object" && currentSettings) ? currentSettings : {};
+  const commSel = document.getElementById("onb-srv-comm-mode");
+  if (commSel && (s.comm_mode === "agua_cloud" || s.comm_mode === "local_gateway")) {
+    commSel.value = s.comm_mode;
+  }
+  const brandSel = document.getElementById("onb-srv-brand");
+  if (brandSel && s.agua_brand) brandSel.value = s.agua_brand;
+  const emailEl = document.getElementById("onb-srv-email");
+  if (emailEl && s.agua_email) emailEl.value = s.agua_email;
+  const gwEl = document.getElementById("onb-srv-gw-url");
+  if (gwEl && s.local_gateway_url) gwEl.value = s.local_gateway_url;
+  const hopEl = document.getElementById("onb-srv-hopper");
+  if (hopEl) hopEl.value = s.hopper_capacity_kg || "";
+  const bagsEl = document.getElementById("onb-srv-bags");
+  if (bagsEl) bagsEl.value = (s.pellet_bags_stock && s.pellet_bags_stock !== "0") ? s.pellet_bags_stock : "";
+  const priceEl = document.getElementById("onb-srv-bag-price");
+  if (priceEl) priceEl.value = s.pellet_bag_price_eur || "";
+  const sxEl = document.getElementById("onb-srv-duct-sx");
+  if (sxEl) sxEl.value = s.duct_left_name || "SX";
+  const dxEl = document.getElementById("onb-srv-duct-dx");
+  if (dxEl) dxEl.value = s.duct_right_name || "DX";
+  const cityEl = document.getElementById("onb-srv-city");
+  if (cityEl) cityEl.value = s.weather_city || "";
+  const latEl = document.getElementById("onb-srv-lat");
+  if (latEl) latEl.value = s.weather_lat || "";
+  const lonEl = document.getElementById("onb-srv-lon");
+  if (lonEl) lonEl.value = s.weather_lon || "";
+  onOnboardingSrvCommChange();
+  onOnboardingSrvBrandChange();
+}
+
 function openOnboardingModal(required = false) {
   populateBrandSelects();
+  const isServed = Boolean(window.stoveProvider?.isServedByContainer?.());
   const modal = document.getElementById("onboarding-modal");
   const closeBtn = document.getElementById("onboarding-close-btn");
+  const tabsApp = document.getElementById("onb-mode-tabs-app");
+  const tabsSrv = document.getElementById("onb-mode-tabs-server");
+  const demoProfWrap = document.getElementById("onb-demo-profile-wrap");
+  const demoDesc = document.getElementById("onb-demo-desc");
+  const subEl = document.getElementById("onb-header-subtitle");
+
+  if (tabsApp) tabsApp.classList.toggle("hidden", isServed);
+  if (tabsSrv) tabsSrv.classList.toggle("hidden", !isServed);
+  if (demoProfWrap) demoProfWrap.classList.toggle("hidden", isServed);
+  if (demoDesc) {
+    demoDesc.textContent = isServed
+      ? "Bascule instantanément le conteneur sur le jumeau thermique 2R2C simulé (30 jours d'historique, graphiques, Pellets, Copilote et Matter) sans matériel."
+      : "Explorez Stove Cockpit avec un poêle virtuel interactif (consignes, puissance, souffleries, alarme, chrono) sans aucun compte Cloud ni matériel réel.";
+  }
+  if (subEl) {
+    subEl.textContent = isServed
+      ? "Initialisez les paramètres de votre conteneur ou lancez le Mode Démo simulé en 1 clic"
+      : "Choisissez votre mode de connexion pour piloter votre poêle Micronova / Agua IOT";
+  }
+
   if (modal) modal.classList.remove("hidden");
   if (closeBtn) closeBtn.classList.toggle("hidden", Boolean(required));
-  selectOnboardingMode("cloud");
+
+  if (isServed) {
+    _prefillOnboardingContainerFields();
+    selectOnboardingMode("container-init");
+  } else {
+    selectOnboardingMode("cloud");
+  }
 }
 
 function closeOnboardingModal() {
@@ -226,17 +307,30 @@ function closeOnboardingModal() {
 }
 
 function selectOnboardingMode(tab) {
-  const tabs = ["cloud", "container", "demo"];
-  for (const t of tabs) {
-    const btn = document.getElementById(`onb-tab-${t}`);
-    const panel = document.getElementById(`onb-panel-${t}`);
-    const active = t === tab;
-    if (panel) panel.classList.toggle("hidden", !active);
-    if (btn) {
-      btn.className = active
-        ? "p-3 rounded-xl border-2 border-orange-500 bg-orange-950/30 text-left space-y-1 transition cursor-pointer"
-        : "p-3 rounded-xl border border-slate-700 bg-slate-950/60 hover:border-slate-500 text-left space-y-1 transition cursor-pointer";
-    }
+  const panels = ["cloud", "container", "demo", "container-init"];
+  for (const p of panels) {
+    const panel = document.getElementById(`onb-panel-${p}`);
+    if (panel) panel.classList.toggle("hidden", p !== tab);
+  }
+  const btnMap = {
+    cloud: "onb-tab-cloud",
+    container: "onb-tab-container",
+    demo: window.stoveProvider?.isServedByContainer?.() ? "onb-tab-srv-demo" : "onb-tab-demo",
+    "container-init": "onb-tab-container-init",
+  };
+  for (const [key, btnId] of Object.entries(btnMap)) {
+    const btn = document.getElementById(btnId);
+    if (!btn) continue;
+    const active = key === tab;
+    btn.className = active
+      ? "p-3 rounded-xl border-2 border-orange-500 bg-orange-950/30 text-left space-y-1 transition cursor-pointer"
+      : "p-3 rounded-xl border border-slate-700 bg-slate-950/60 hover:border-slate-500 text-left space-y-1 transition cursor-pointer";
+  }
+  const otherDemoBtn = document.getElementById(
+    window.stoveProvider?.isServedByContainer?.() ? "onb-tab-demo" : "onb-tab-srv-demo"
+  );
+  if (otherDemoBtn) {
+    otherDemoBtn.className = "p-3 rounded-xl border border-slate-700 bg-slate-950/60 hover:border-slate-500 text-left space-y-1 transition cursor-pointer";
   }
 }
 
@@ -244,7 +338,10 @@ function _buildOnboardingCloudConfig() {
   const brand = document.getElementById("onb-brand")?.value || "nobis";
   const preset = window.stoveProvider?.getBrandPreset?.(brand) || {};
   const isCustom = brand === "custom";
-  return {
+  const city = document.getElementById("onb-cloud-city")?.value?.trim() || "";
+  const lat = document.getElementById("onb-cloud-lat")?.value?.trim() || "";
+  const lon = document.getElementById("onb-cloud-lon")?.value?.trim() || "";
+  const out = {
     agua_brand: brand,
     agua_api_url: isCustom ? (document.getElementById("onb-api-url")?.value?.trim() || "") : (preset.api_url || ""),
     agua_customer_code: isCustom ? (document.getElementById("onb-customer-code")?.value?.trim() || "") : (preset.customer_code || ""),
@@ -255,6 +352,12 @@ function _buildOnboardingCloudConfig() {
     agua_password: document.getElementById("onb-password")?.value || "",
     hopper_capacity_kg: Number(document.getElementById("onb-hopper")?.value || preset.default_hopper_kg || 30),
   };
+  if (city) out.weather_city = city;
+  if (lat && lon) {
+    out.weather_lat = lat;
+    out.weather_lon = lon;
+  }
+  return out;
 }
 
 function _setBoxStatus(elId, text, ok) {
@@ -407,7 +510,186 @@ async function saveOnboardingContainer() {
   showToast("✨ Mode « + » activé !");
 }
 
+async function locateOnboardingWeather(prefix = "srv") {
+  const latEl = document.getElementById(`onb-${prefix}-lat`);
+  const lonEl = document.getElementById(`onb-${prefix}-lon`);
+  const cityEl = document.getElementById(`onb-${prefix}-city`);
+  const statusId = prefix === "srv" ? "onb-srv-status" : "onb-cloud-status";
+  try {
+    let coords;
+    if (window.stoveProvider && typeof window.stoveProvider.getCurrentPosition === "function") {
+      coords = await window.stoveProvider.getCurrentPosition();
+    } else if (navigator.geolocation) {
+      const pos = await new Promise((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 });
+      });
+      coords = { lat: pos.coords.latitude, lon: pos.coords.longitude, source: "gps" };
+    } else {
+      _setBoxStatus(statusId, "❌ Géolocalisation indisponible : saisissez votre ville et cliquez sur 🔍.", false);
+      return;
+    }
+    const lat = Number(coords.lat);
+    const lon = Number(coords.lon);
+    if (latEl) latEl.value = lat.toFixed(4);
+    if (lonEl) lonEl.value = lon.toFixed(4);
+    let resolvedCity = String(coords.city || "").trim();
+    if (window.stoveProvider && typeof window.stoveProvider.reverseGeocode === "function") {
+      try {
+        const rev = await window.stoveProvider.reverseGeocode(lat, lon);
+        if (rev?.city) resolvedCity = rev.city;
+      } catch { /* ignore */ }
+    }
+    if (resolvedCity && cityEl) cityEl.value = resolvedCity;
+    _setBoxStatus(statusId, `📍 Position détectée : ${resolvedCity || `${lat.toFixed(4)}, ${lon.toFixed(4)}`}`, true);
+  } catch (e) {
+    _setBoxStatus(statusId, `❌ Géolocalisation refusée (${e?.message || "saisissez votre ville puis 🔍"}).`, false);
+  }
+}
+
+async function searchOnboardingCity(prefix = "srv") {
+  const cityEl = document.getElementById(`onb-${prefix}-city`);
+  const latEl = document.getElementById(`onb-${prefix}-lat`);
+  const lonEl = document.getElementById(`onb-${prefix}-lon`);
+  const statusId = prefix === "srv" ? "onb-srv-status" : "onb-cloud-status";
+  const q = String(cityEl?.value || "").trim();
+  if (q.length < 2) {
+    _setBoxStatus(statusId, "Saisissez au moins 2 caractères pour rechercher votre ville.", false);
+    return;
+  }
+  try {
+    const resp = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=1&language=fr&format=json`);
+    const data = await resp.json();
+    const hit = Array.isArray(data?.results) ? data.results[0] : null;
+    if (!hit) {
+      _setBoxStatus(statusId, `❌ Ville introuvable pour « ${q} ».`, false);
+      return;
+    }
+    const label = [hit.name, hit.admin1].filter(Boolean).join(", ");
+    if (cityEl) cityEl.value = label;
+    if (latEl) latEl.value = Number(hit.latitude).toFixed(4);
+    if (lonEl) lonEl.value = Number(hit.longitude).toFixed(4);
+    _setBoxStatus(statusId, `✅ Ville résolue : ${label} (${Number(hit.latitude).toFixed(4)}, ${Number(hit.longitude).toFixed(4)})`, true);
+  } catch (e) {
+    _setBoxStatus(statusId, `❌ Recherche ville impossible : ${e?.message || "réseau"}`, false);
+  }
+}
+
+function _buildOnboardingSrvPayload() {
+  const commMode = document.getElementById("onb-srv-comm-mode")?.value || "agua_cloud";
+  const brand = document.getElementById("onb-srv-brand")?.value || "nobis";
+  const preset = window.stoveProvider?.getBrandPreset?.(brand) || {};
+  const hopperRaw = document.getElementById("onb-srv-hopper")?.value?.trim();
+  const hopper = hopperRaw ? hopperRaw : String(preset.default_hopper_kg || 35);
+  const bags = document.getElementById("onb-srv-bags")?.value?.trim() || "0";
+  const price = document.getElementById("onb-srv-bag-price")?.value?.trim() || "";
+  const sx = document.getElementById("onb-srv-duct-sx")?.value?.trim() || "SX";
+  const dx = document.getElementById("onb-srv-duct-dx")?.value?.trim() || "DX";
+  const city = document.getElementById("onb-srv-city")?.value?.trim() || "";
+  const lat = document.getElementById("onb-srv-lat")?.value?.trim() || "";
+  const lon = document.getElementById("onb-srv-lon")?.value?.trim() || "";
+
+  const payload = {
+    setup_completed: "1",
+    comm_mode: commMode,
+    hopper_capacity_kg: hopper,
+    pellet_bags_stock: bags,
+    pellet_bag_price_eur: price,
+    duct_left_name: sx.slice(0, 20),
+    duct_right_name: dx.slice(0, 20),
+    weather_city: city,
+    weather_lat: lat,
+    weather_lon: lon,
+  };
+  if (commMode === "agua_cloud") {
+    payload.agua_brand = brand;
+    payload.agua_api_url = preset.api_url || "";
+    payload.agua_customer_code = preset.customer_code || "";
+    payload.agua_brand_id = preset.brand_id || "1";
+    payload.agua_brand_header = preset.brand || "";
+    payload.agua_login_api_url = preset.login_api_url || "";
+    payload.agua_email = document.getElementById("onb-srv-email")?.value?.trim() || "";
+    const pwd = document.getElementById("onb-srv-password")?.value || "";
+    if (pwd) payload.agua_password = pwd;
+  } else {
+    payload.local_gateway_url = document.getElementById("onb-srv-gw-url")?.value?.trim() || "";
+  }
+  return payload;
+}
+
+async function testOnboardingContainerInit() {
+  const p = _buildOnboardingSrvPayload();
+  if (p.comm_mode === "agua_cloud" && (!p.agua_email || !p.agua_password)) {
+    _setBoxStatus("onb-srv-status", "Renseignez votre email et mot de passe Cloud Agua IOT pour tester.", false);
+    return;
+  }
+  if (p.comm_mode === "local_gateway" && !p.local_gateway_url) {
+    _setBoxStatus("onb-srv-status", "Renseignez l'URL HTTP de votre passerelle ESP32.", false);
+    return;
+  }
+  _setBoxStatus("onb-srv-status", "Test de communication conteneur en cours...", true);
+  try {
+    const res = await window.stoveProvider.testConnection(p);
+    if (res?.status === "ok") {
+      _setBoxStatus("onb-srv-status", `✅ Liaison opérationnelle (${res.mode})`, true);
+    } else {
+      _setBoxStatus("onb-srv-status", `❌ ${res?.details || "Échec du test"}`, false);
+    }
+  } catch (e) {
+    _setBoxStatus("onb-srv-status", `❌ ${e?.message || "Erreur réseau"}`, false);
+  }
+}
+
+async function saveOnboardingContainerInit() {
+  const payload = _buildOnboardingSrvPayload();
+  if (payload.comm_mode === "agua_cloud" && !payload.agua_email) {
+    _setBoxStatus("onb-srv-status", "Email Cloud Agua IOT requis (ou passez en Mode Démo).", false);
+    return;
+  }
+  if (payload.comm_mode === "local_gateway" && !payload.local_gateway_url) {
+    _setBoxStatus("onb-srv-status", "URL HTTP de la passerelle ESP32 requise (ou passez en Mode Démo).", false);
+    return;
+  }
+  try {
+    await window.stoveProvider.saveSettings(payload);
+    const applySp = Boolean(document.getElementById("onb-srv-apply-sp")?.checked);
+    const spVal = Number(document.getElementById("onb-srv-setpoint")?.value || 20);
+    if (applySp && spVal >= 7 && spVal <= 35) {
+      await window.stoveProvider.sendCommand("temp_amb_setpoint", spVal, 33122).catch(() => {});
+    }
+    closeOnboardingModal();
+    applyModeVisibility();
+    if (typeof loadDashboard === "function") await loadDashboard();
+    if (typeof initSSEStream === "function") initSSEStream();
+    showToast("🚀 Conteneur initialisé et prêt !");
+  } catch (e) {
+    _setBoxStatus("onb-srv-status", `❌ ${e?.message || "Échec de l'enregistrement"}`, false);
+  }
+}
+
 async function activateOnboardingDemo() {
+  if (window.stoveProvider?.isServedByContainer?.()) {
+    try {
+      await window.stoveProvider.saveSettings({
+        setup_completed: "1",
+        comm_mode: "simulation",
+        hopper_capacity_kg: "35",
+        pellet_bags_stock: "40",
+        pellet_bag_price_eur: "5.20",
+        weather_city: "Paris (Démo)",
+        weather_lat: "48.8566",
+        weather_lon: "2.3522",
+      });
+      closeOnboardingModal();
+      applyModeVisibility();
+      if (typeof loadDashboard === "function") await loadDashboard();
+      if (typeof initSSEStream === "function") initSSEStream();
+      showToast("🧪 Mode Démo (Simulation 2R2C 30j) activé !");
+    } catch (e) {
+      _setBoxStatus("onb-srv-status", `❌ ${e?.message || "Impossible d'activer la simulation"}`, false);
+      showToast("Erreur activation Mode Démo : " + (e?.message || ""), true);
+    }
+    return;
+  }
   const profile = document.getElementById("onb-demo-profile")?.value || "nobis_2ducts";
   await window.stoveProvider.saveSettings({
     app_mode: "demo",

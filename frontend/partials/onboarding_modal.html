@@ -1,23 +1,23 @@
   <!-- =================================================================== -->
-  <!-- MODALE D'ACCUEIL & CHOIX DE MODE (ONBOARDING PREMIER LANCEMENT)     -->
+  <!-- MODALE D'ACCUEIL & ASSISTANT D'INITIALISATION (CONTENEUR & APP)     -->
   <!-- =================================================================== -->
   <div id="onboarding-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-    <div class="w-full max-w-2xl bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl overflow-hidden my-auto">
-      <div class="px-5 py-4 bg-gradient-to-r from-orange-600/20 via-slate-900 to-indigo-600/20 border-b border-slate-800 flex items-center justify-between gap-3">
+    <div class="w-full max-w-2xl bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl overflow-hidden my-auto max-h-[94vh] flex flex-col">
+      <div class="px-5 py-4 bg-gradient-to-r from-orange-600/20 via-slate-900 to-indigo-600/20 border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">
         <div class="flex items-center gap-2.5">
           <span class="text-2xl">🔥</span>
           <div>
-            <h2 class="text-base sm:text-lg font-black text-white">Bienvenue sur Stove Cockpit</h2>
-            <p class="text-[11px] text-gray-400">Choisissez votre mode de connexion pour piloter votre poêle Micronova / Agua IOT</p>
+            <h2 class="text-base sm:text-lg font-black text-white">Assistant de démarrage Stove Cockpit</h2>
+            <p id="onb-header-subtitle" class="text-[11px] text-gray-400">Initialisez votre installation en quelques secondes ou explorez immédiatement le Mode Démo</p>
           </div>
         </div>
         <button id="onboarding-close-btn" type="button" onclick="closeOnboardingModal()"
           class="hidden text-gray-400 hover:text-white px-2 py-1 rounded-lg hover:bg-slate-800 text-sm cursor-pointer">✕</button>
       </div>
 
-      <div class="p-4 sm:p-5 space-y-4">
-        <!-- Choix des 3 parcours -->
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+      <div class="p-4 sm:p-5 space-y-4 overflow-y-auto">
+        <!-- Choix des parcours : Application / Client -->
+        <div id="onb-mode-tabs-app" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
           <button type="button" id="onb-tab-cloud" onclick="selectOnboardingMode('cloud')"
             class="p-3 rounded-xl border-2 border-orange-500 bg-orange-950/30 text-left space-y-1 transition cursor-pointer">
             <div class="font-bold text-orange-300 flex items-center gap-1.5"><span>☁️</span><span>Mode Autonome</span></div>
@@ -26,7 +26,7 @@
           <button type="button" id="onb-tab-container" onclick="selectOnboardingMode('container')"
             class="p-3 rounded-xl border border-slate-700 bg-slate-950/60 hover:border-indigo-500 text-left space-y-1 transition cursor-pointer">
             <div class="font-bold text-indigo-300 flex items-center gap-1.5"><span>✨</span><span>Mode « + » Conteneur</span></div>
-            <div class="text-[11px] text-gray-400">Connecter votre serveur Docker LAN (Pellets, Matter, Historique).</div>
+            <div class="text-[11px] text-gray-400">Connecter votre serveur Docker LAN (Pellets, Matter, Copilote).</div>
           </button>
           <button type="button" id="onb-tab-demo" onclick="selectOnboardingMode('demo')"
             class="p-3 rounded-xl border border-slate-700 bg-slate-950/60 hover:border-emerald-500 text-left space-y-1 transition cursor-pointer">
@@ -35,7 +35,149 @@
           </button>
         </div>
 
-        <!-- Formulaire A : Cloud Direct -->
+        <!-- Choix des parcours : Conteneur Serveur (Première connexion Web / LAN) -->
+        <div id="onb-mode-tabs-server" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+          <button type="button" id="onb-tab-container-init" onclick="selectOnboardingMode('container-init')"
+            class="p-3 rounded-xl border-2 border-orange-500 bg-orange-950/30 text-left space-y-1 transition cursor-pointer">
+            <div class="font-bold text-orange-300 flex items-center gap-1.5"><span>⚙️</span><span>Configurer mon Conteneur</span></div>
+            <div class="text-[11px] text-gray-400">Renseignez votre liaison poêle, votre trémie, votre stock et votre météo locale.</div>
+          </button>
+          <button type="button" id="onb-tab-srv-demo" onclick="selectOnboardingMode('demo')"
+            class="p-3 rounded-xl border border-slate-700 bg-slate-950/60 hover:border-emerald-500 text-left space-y-1 transition cursor-pointer">
+            <div class="font-bold text-emerald-300 flex items-center gap-1.5"><span>🧪</span><span>Lancer le Mode Démo (Simulation 2R2C)</span></div>
+            <div class="text-[11px] text-gray-400">Explorer immédiatement 30 jours simulés (Pellets, Copilote, Matter, Supervision) sans matériel.</div>
+          </button>
+        </div>
+
+        <!-- Formulaire Server : Initialisation Conteneur -->
+        <div id="onb-panel-container-init" class="hidden space-y-3.5 text-xs bg-slate-950/70 border border-slate-800 rounded-xl p-4">
+          <div class="space-y-2.5">
+            <div class="text-xs font-bold text-orange-300 flex items-center gap-1.5">
+              <span>1️⃣</span><span>Liaison avec votre poêle</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label for="onb-srv-comm-mode" class="text-gray-300 font-semibold block mb-1">Protocole de communication</label>
+                <select id="onb-srv-comm-mode" onchange="onOnboardingSrvCommChange()"
+                  class="w-full bg-slate-900 border border-slate-700 focus:border-orange-500 rounded-lg px-3 py-2 text-white outline-none">
+                  <option value="agua_cloud">☁️ Cloud Agua IOT (Universel Micronova)</option>
+                  <option value="local_gateway">🔌 Passerelle UART Locale ESP32 (Bus série)</option>
+                </select>
+              </div>
+              <div id="onb-srv-brand-wrap">
+                <label for="onb-srv-brand" class="text-gray-300 font-semibold block mb-1">Marque du poêle</label>
+                <select id="onb-srv-brand" onchange="onOnboardingSrvBrandChange()"
+                  class="w-full bg-slate-900 border border-slate-700 focus:border-orange-500 rounded-lg px-3 py-2 text-white outline-none"></select>
+              </div>
+            </div>
+
+            <div id="onb-srv-agua-fields" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label for="onb-srv-email" class="text-gray-300 font-semibold block mb-1">Email du compte Cloud</label>
+                <input id="onb-srv-email" type="email" placeholder="votre.email@domaine.fr"
+                  class="w-full bg-slate-900 border border-slate-700 focus:border-orange-500 rounded-lg px-3 py-2 text-white outline-none" />
+              </div>
+              <div>
+                <label for="onb-srv-password" class="text-gray-300 font-semibold block mb-1">Mot de passe Cloud</label>
+                <input id="onb-srv-password" type="password" placeholder="••••••••"
+                  class="w-full bg-slate-900 border border-slate-700 focus:border-orange-500 rounded-lg px-3 py-2 text-white outline-none" />
+              </div>
+            </div>
+
+            <div id="onb-srv-gw-fields" class="hidden">
+              <label for="onb-srv-gw-url" class="text-gray-300 font-semibold block mb-1">URL HTTP de la passerelle ESP32</label>
+              <input id="onb-srv-gw-url" type="url" placeholder="http://192.168.1.150"
+                class="w-full bg-slate-900 border border-slate-700 focus:border-cyan-500 rounded-lg px-3 py-2 text-white font-mono outline-none" />
+            </div>
+          </div>
+
+          <div class="pt-2.5 border-t border-slate-800 space-y-2.5">
+            <div class="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+              <span>2️⃣</span><span>Granulés, Trémie &amp; Pièces</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label for="onb-srv-hopper" class="text-gray-300 font-semibold block mb-1">Capacité trémie (kg)</label>
+                <input id="onb-srv-hopper" type="number" min="5" max="500" step="0.5" placeholder="Ex: 35"
+                  class="w-full bg-slate-900 border border-slate-700 focus:border-amber-500 rounded-lg px-3 py-2 text-white tabular-nums outline-none" />
+              </div>
+              <div>
+                <label for="onb-srv-bags" class="text-gray-300 font-semibold block mb-1">Stock actuel (sacs 15 kg)</label>
+                <input id="onb-srv-bags" type="number" min="0" max="500" step="1" placeholder="Ex: 20"
+                  class="w-full bg-slate-900 border border-slate-700 focus:border-amber-500 rounded-lg px-3 py-2 text-white tabular-nums outline-none" />
+              </div>
+              <div>
+                <label for="onb-srv-bag-price" class="text-gray-300 font-semibold block mb-1">Prix du sac (€)</label>
+                <input id="onb-srv-bag-price" type="number" min="0.5" max="30" step="0.05" placeholder="Ex: 5.20"
+                  class="w-full bg-slate-900 border border-slate-700 focus:border-amber-500 rounded-lg px-3 py-2 text-white tabular-nums outline-none" />
+              </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+              <div>
+                <label for="onb-srv-duct-sx" class="text-cyan-300 font-semibold block mb-1">Nom Canalisation SX</label>
+                <input id="onb-srv-duct-sx" type="text" maxlength="20" value="SX" placeholder="Ex: Couloir"
+                  class="w-full bg-slate-900 border border-slate-700 focus:border-cyan-500 rounded-lg px-3 py-2 text-white outline-none" />
+              </div>
+              <div>
+                <label for="onb-srv-duct-dx" class="text-sky-300 font-semibold block mb-1">Nom Canalisation DX</label>
+                <input id="onb-srv-duct-dx" type="text" maxlength="20" value="DX" placeholder="Ex: Chambre"
+                  class="w-full bg-slate-900 border border-slate-700 focus:border-sky-500 rounded-lg px-3 py-2 text-white outline-none" />
+              </div>
+              <div class="bg-slate-900/90 border border-slate-800 rounded-lg px-2.5 py-1.5 space-y-1">
+                <label class="flex items-center gap-1.5 text-[11px] text-gray-300 cursor-pointer">
+                  <input id="onb-srv-apply-sp" type="checkbox" class="rounded bg-slate-950 border-slate-600 text-orange-500" />
+                  <span>Appliquer consigne initiale :</span>
+                </label>
+                <div class="flex items-center gap-1.5">
+                  <input id="onb-srv-setpoint" type="number" min="7" max="35" step="1" value="20"
+                    class="w-16 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-white text-center tabular-nums outline-none" />
+                  <span class="text-[11px] text-gray-400">°C (optionnel)</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="pt-2.5 border-t border-slate-800 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="text-xs font-bold text-sky-300 flex items-center gap-1.5">
+                <span>3️⃣</span><span>Localisation météo (Open-Meteo Arome &amp; DJU)</span>
+              </div>
+              <button type="button" id="btn-onb-srv-locate" onclick="locateOnboardingWeather('srv')"
+                class="px-2.5 py-1 rounded-lg bg-sky-800/80 hover:bg-sky-700 text-white border border-sky-600/70 text-[11px] font-semibold cursor-pointer">
+                📍 Me localiser
+              </button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+              <div class="sm:col-span-2 flex gap-1.5">
+                <input id="onb-srv-city" type="text" placeholder="Ex: Lyon, Annecy, Rennes..."
+                  class="flex-1 bg-slate-900 border border-slate-700 focus:border-sky-500 rounded-lg px-3 py-2 text-white outline-none" />
+                <button type="button" onclick="searchOnboardingCity('srv')"
+                  class="px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-600 font-semibold cursor-pointer" title="Rechercher cette ville">
+                  🔍
+                </button>
+              </div>
+              <input id="onb-srv-lat" type="text" placeholder="Latitude (ex: 45.7640)"
+                class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-white font-mono outline-none" />
+              <input id="onb-srv-lon" type="text" placeholder="Longitude (ex: 4.8357)"
+                class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-white font-mono outline-none" />
+            </div>
+          </div>
+
+          <div id="onb-srv-status" class="hidden rounded-lg p-2.5 text-[11px] font-mono"></div>
+
+          <div class="flex flex-wrap justify-between items-center gap-2 pt-1">
+            <button type="button" onclick="testOnboardingContainerInit()"
+              class="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-gray-200 border border-slate-600 font-semibold cursor-pointer">
+              🔍 Tester la liaison
+            </button>
+            <button type="button" onclick="saveOnboardingContainerInit()"
+              class="px-4 py-2 rounded-lg bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-500 hover:to-amber-500 text-white font-bold shadow cursor-pointer">
+              🚀 Enregistrer &amp; Démarrer
+            </button>
+          </div>
+        </div>
+
+        <!-- Formulaire A : Cloud Direct (Mode Autonome App) -->
         <div id="onb-panel-cloud" class="space-y-3 text-xs bg-slate-950/70 border border-slate-800 rounded-xl p-4">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -45,7 +187,7 @@
             </div>
             <div>
               <label for="onb-hopper" class="text-gray-300 font-semibold block mb-1">Capacité trémie (kg)</label>
-              <input id="onb-hopper" type="number" min="5" max="500" step="1" value="30"
+              <input id="onb-hopper" type="number" min="5" max="500" step="1" placeholder="Ex: 35"
                 class="w-full bg-slate-900 border border-slate-700 focus:border-orange-500 rounded-lg px-3 py-2 text-white outline-none tabular-nums" />
             </div>
           </div>
@@ -80,6 +222,28 @@
             </div>
           </div>
 
+          <div class="pt-2 border-t border-slate-800/90 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-semibold text-sky-300">🌦️ Localisation météo (optionnel)</span>
+              <button type="button" id="btn-onb-cloud-locate" onclick="locateOnboardingWeather('cloud')"
+                class="px-2 py-1 rounded-lg bg-sky-800/80 hover:bg-sky-700 text-white border border-sky-600/70 text-[10px] font-semibold cursor-pointer">
+                📍 Me localiser
+              </button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+              <div class="sm:col-span-2 flex gap-1.5">
+                <input id="onb-cloud-city" type="text" placeholder="Ville (ex: Lyon)"
+                  class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white outline-none" />
+                <button type="button" onclick="searchOnboardingCity('cloud')"
+                  class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-600 font-semibold cursor-pointer" title="Rechercher cette ville">🔍</button>
+              </div>
+              <input id="onb-cloud-lat" type="text" placeholder="Lat"
+                class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-white font-mono outline-none" />
+              <input id="onb-cloud-lon" type="text" placeholder="Lon"
+                class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-white font-mono outline-none" />
+            </div>
+          </div>
+
           <div id="onb-cloud-status" class="hidden rounded-lg p-2.5 text-[11px] font-mono"></div>
 
           <div class="flex flex-wrap justify-end gap-2 pt-1">
@@ -94,7 +258,7 @@
           </div>
         </div>
 
-        <!-- Formulaire B : Conteneur Mode + -->
+        <!-- Formulaire B : Conteneur Mode + (App Client uniquement) -->
         <div id="onb-panel-container" class="hidden space-y-3 text-xs bg-slate-950/70 border border-slate-800 rounded-xl p-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <p class="text-gray-300 leading-relaxed flex-1">
@@ -134,12 +298,12 @@
           </div>
         </div>
 
-        <!-- Formulaire C : Mode Démo -->
+        <!-- Formulaire C : Mode Démo (App & Conteneur) -->
         <div id="onb-panel-demo" class="hidden space-y-3 text-xs bg-slate-950/70 border border-slate-800 rounded-xl p-4">
-          <p class="text-gray-300 leading-relaxed">
-            Explorez Stove Cockpit avec un poêle virtuel interactif (consignes, puissance, souffleries, alarme, chrono) sans aucun compte Cloud.
+          <p id="onb-demo-desc" class="text-gray-300 leading-relaxed">
+            Explorez Stove Cockpit avec un poêle virtuel interactif (consignes, puissance, souffleries, alarme, chrono) sans aucun compte Cloud ni matériel réel.
           </p>
-          <div>
+          <div id="onb-demo-profile-wrap">
             <label for="onb-demo-profile" class="text-gray-300 font-semibold block mb-1">Profil de poêle virtuel</label>
             <select id="onb-demo-profile"
               class="w-full bg-slate-900 border border-slate-700 focus:border-emerald-500 rounded-lg px-3 py-2 text-white outline-none">

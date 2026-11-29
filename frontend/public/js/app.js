@@ -56,8 +56,15 @@ window.addEventListener("DOMContentLoaded", async () => {
   if (window.stoveProvider && typeof window.stoveProvider.needsOnboarding === "function" && window.stoveProvider.needsOnboarding()) {
     if (typeof openOnboardingModal === "function") openOnboardingModal(true);
   } else {
-    loadDashboard();
+    await loadDashboard();
     initSSEStream();
+    if (window.stoveProvider?.isServedByContainer?.()) {
+      const s = (typeof currentSettings === "object" && currentSettings) ? currentSettings : {};
+      const notInitialized = s.setup_completed === "0" && !String(s.agua_email || "").trim() && s.comm_mode !== "simulation" && !String(s.local_gateway_url || "").trim();
+      if (notInitialized && typeof openOnboardingModal === "function") {
+        openOnboardingModal(true);
+      }
+    }
   }
 
   if (window.stoveProvider && window.stoveProvider.isContainerActive()) {

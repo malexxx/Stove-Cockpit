@@ -2,8 +2,13 @@ name: iOS — Build Unsigned IPA (Sideloading)
 
 on:
   push:
+    branches: [main, next]
     tags: ["v*"]
   workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   detect-changes:
@@ -20,13 +25,14 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Check iOS-relevant changes since previous tag
+      - name: Check iOS-relevant changes
         id: check
         run: >
           python scripts/check_mobile_changes.py
           --platform ios
           --event "${{ github.event_name }}"
           --ref "${{ github.ref }}"
+          --base "${{ github.event.before }}"
           --head "${{ github.sha }}"
 
   ios-unsigned:
@@ -80,9 +86,11 @@ jobs:
           name: StoveCockpit-unsigned-ipa
           path: frontend/ios/App/StoveCockpit-unsigned.ipa
       - name: Attach IPA to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/next'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('{0}-prerelease', github.ref_name) }}
+          name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('Stove Cockpit ({0} build)', github.ref_name) }}
           files: frontend/ios/App/StoveCockpit-unsigned.ipa
           fail_on_unmatched_files: false
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          prerelease: ${{ !startsWith(github.ref, 'refs/tags/v') || contains(github.ref_name, '-') }}

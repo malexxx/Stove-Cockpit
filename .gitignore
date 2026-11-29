@@ -37,6 +37,12 @@ data/matter_storage/
 *.p12
 *.mobileprovision
 
+# Mobile binaries (built by CI Releases / local Capacitor, never committed raw to Git)
+*.apk
+*.aab
+*.aap
+*.ipa
+
 # OS / IDE
 .DS_Store
 Thumbs.db

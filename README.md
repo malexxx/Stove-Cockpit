@@ -1,86 +1,210 @@
-# 🔥 Stove Cockpit (v2.0.1)
+# 🔥 Stove Cockpit `v2.0.2`
 
-> **Cockpit universel Tri-Arc, métrologie IMQ, inertie thermique 2R2C, supervision prédictive et domotique locale pour les poêles et chaudières Micronova Agua IOT (35+ marques) — Architecture spécialisée Nobis A10.**
+### Transformez votre poêle à granulés Micronova / Agua IOT en chauffage intelligent, prédictif et pilotable à la voix — sans compromis sur la sécurité matérielle.
 
-**Stove Cockpit** sépare clairement :
-1. **L'application Frontend (`frontend/`)** — utilisable **immédiatement sans serveur** sur smartphone (Android `.aab`/`.apk`, iOS `.ipa`) ou navigateur en interrogeant directement le Cloud Agua IOT (**Mode Autonome / Repli 4G / Démo** avec client météo direct `weather_direct.js` isolé hors conteneur).
-2. **Le Conteneur Compagnon « Mode + » (`backend/`)** — serveur Docker **100 % HTTP pur** (FastAPI + SQLite WAL `auto_vacuum=INCREMENTAL` + NumPy/SciPy) dédiant toute l'intelligence algorithmique côté serveur sans jamais modifier automatiquement l'EEPROM du poêle (Copilote **100 % lecture seule**, protection EEPROM *read-before-write* sur les commandes manuelles et préservation du **Mode Silence !**).
+![Version](https://img.shields.io/badge/version-2.0.2-orange?style=for-the-badge)
+![Architecture](https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED?style=for-the-badge&logo=docker&logoColor=white)
+![Matter](https://img.shields.io/badge/Matter-Local%20UDP%205540-00B4D8?style=for-the-badge)
+![Home Assistant](https://img.shields.io/badge/Home%20Assistant-MQTT%20Auto--Discovery-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white)
+![Hardware Safety](https://img.shields.io/badge/Copilote-100%25%20Lecture%20Seule-10B981?style=for-the-badge)
+![License](https://img.shields.io/badge/Licence-MIT-slate?style=for-the-badge)
+
+**Stove Cockpit** remplace les applications constructeurs limitées par un **cockpit unifié**, pensé autant pour le confort quotidien que pour l'ingénierie thermique :
+
+- **Prêt en 30 secondes dès le premier lancement** grâce à l'**Assistant d'initialisation guidé** (ou **Mode Démo 2R2C** en 1 clic sans matériel).
+- **Accessible partout** : en **Mode Autonome** directement depuis votre navigateur/PWA ou mobile vers le Cloud Agua IOT, ou enrichi par le **Conteneur Compagnon « Mode + »** sur Raspberry Pi / NAS / Mini-PC avec **repli 4G/5G automatique** hors de chez vous.
+- **Sûr pour votre poêle** : les modules analytiques, le Copilote et le pont MQTT sont **strictement 100 % en lecture seule**, et chaque commande manuelle passe par un mécanisme *read-before-write* pour préserver la mémoire EEPROM Micronova.
 
 ---
 
-## ✨ Fonctionnalités par Mode
+## 💡 Ce que Stove Cockpit vous apporte au quotidien (Services & Bénéfices)
 
-| Fonctionnalité | App Autonome / Repli 4G / Démo | Conteneur « Mode + » (`v2.0.1`) |
+### 1. 🎛️ Un pilotage multi-zones agréable, enfin lisible sur mobile comme sur PC
+- **11 interfaces de pilotage instantanées** : du cadran circulaire **Tri-Arc V10** aux vues *Thermostat*, *Bento Grid*, *Faders HomeKit*, *Thumb-Zone* (1 main), *Cartes Empilées*, *Intentions*, *Context HMI*, *Vue Spatiale & Flux*, *Vernier Haptique* ou *Ambient Glass*.
+- **Canalisations SX / DX personnalisées** : renommez librement vos bouches soufflantes (*Couloir*, *Chambre*, *Bureau*...) directement depuis la bulle **Interface de Pilotage**, avec synchronisation automatique dans le Cockpit, la Programmation et les Graphiques.
+- **Mode Silence ! intelligent temporisé** : besoin de calme pour un film ou une sieste ? D'un geste (1h à 4h), le serveur bascule votre poêle en ralenti silencieux (`7 °C` / ventilation coupée), affiche un compte à rebours temps réel, puis **restaure automatiquement** vos consignes et programmes initiaux à l'échéance.
+- **Aide contextuelle intégrée (`?`)** : chaque notion technique (*MAN 41 °C*, *PS Auto*, *P0..P8*, *Comfort Clima*, *DJU*, *Sentinelle 32768*, *K_aero*, *RUL*...) dispose de sa popup explicative en langage clair directement dans l'interface.
+
+### 2. 🪵 Fini les pannes sèches de granulés et les estimations au doigt mouillé
+- **Jauge de trémie & gestion du stock de sacs (15 kg)** : suivi continu de la consommation instantanée (`kg/h`), journalière, hebdomadaire et mensuelle — en poids et en euros.
+- **Boucle gravimétrique auto-apprenante** : chaque passage sur l'ancre de réserve physique **12 %** (ou confirmation `+1 sac`, `+2 sacs`, `100 %`) affine automatiquement votre facteur combustible `k_intrinsic` via notre assistant `/calibration`.
+- **Date de rupture prédite à 7–14 jours** : croisement des prévisions météo locales **Open-Meteo AROME / ECMWF** avec vos habitudes de chauffe, assorti d'un **intervalle de confiance `[P10, P50, P90]`** et d'un bouton pour exclure les journées assurées par un chauffage secondaire.
+
+### 3. 🧠 Copilote énergétique & santé prédictive avant la panne
+- **Faut-il chauffer aux granulés ou basculer sur l'appoint aujourd'hui ?** Comparaison économique en direct entre vos granulés et votre chauffage secondaire (**Gaz condensation, Fioul, Électrique Base/HP-HC, EDF Tempo avec alerte Jour Rouge à 18 h, ou Pompe à Chaleur** avec COP dynamique selon la température extérieure et calcul du point de bivalence $T_{\text{biv}}$).
+- **Simulateur « Et si… » (100 % lecture seule)** : estimez l'économie annuelle d'une consigne réduite de `-1 °C`, d'une stratégie *Comfort Clima* ou d'un ajustement de ventilation avant même de toucher au poêle.
+- **Surveillance mécanique & aéraulique précoce** : détection de dérive du tirage coaxial ($K_{\text{aero}}$ corrigé du vent), encrassement de l'échangeur (rendement de Siegert), alerte **aération / fenêtre ouverte**, précurseurs d'alarmes **`AL02..AL18`** et **carnet légal unifié** (ramonage Décret 2023-641, entretiens PAC/chaudière).
+
+### 4. 🏠 Domotique native 100 % locale (Voix & Automatisations)
+- **Pont Thermostat Matter intégré (`UDP 5540`)** : scannez le QR Code depuis **Google Home / Nest Hub**, **Apple Maison** ou **Home Assistant** — contrôle local ultra-rapide sans cloud tiers ni ouverture de port sur votre box.
+- **Pont MQTT Home Assistant Auto-Discovery** : publie en lecture seule les capteurs temps réel et les métriques prédictives (`k_intrinsic`, `K_aero`, `RUL`, $\tau_{\text{slow}}$, prévision `P50`).
+
+---
+
+## 🔄 Deux façons d'utiliser Stove Cockpit (et un passage transparent de l'une à l'autre)
+
+| Fonctionnalité | ☁️ Mode Autonome / Repli 4G / Démo | ✨ Conteneur Compagnon « Mode + » (`v2.0.2`) |
 | :--- | :---: | :---: |
-| Compatibilité **35+ marques Micronova Agua IOT** + Serveur personnalisé | ✅ | ✅ |
-| **Cockpit Tri-Arc** adaptatif, modes Auto / Boost / Eco, alarme & sécurités | ✅ | ✅ |
-| **Programmation Chrono** hebdomadaire (P1..P4) & Sync horloge RTC | ✅ | ✅ |
-| **Météo locale Open-Meteo** (directe via `weather_direct.js` hors conteneur / centralisée côté serveur en Mode +) | ✅ | ✅ |
-| **Métrologie gravimétrique IMQ** (`P0..P8`, ancre réserve `12 %` `k_intrinsic`, filtrage sentinelle `32768`) | — | ✅ |
-| **Prévisions 7 jours COSTIC DJU** (Huber-Ridge bayésien + intervalles conformes WCP/ACI `[P10, P50, P90]`) | — | ✅ |
-| **Inertie thermique 2R2C & 3 zones** ($\tau_{\text{slow}}$, Salon/SX/DX, détection fenêtre ouverte hivernale) | — | ✅ |
-| **Supervision prédictive & Copilote** ($K_{\text{aero}}$ compensé vent coaxial Ø 80/130, Siegert, EWMA+CUSUM+RUL Theil-Sen, précurseurs `AL02..AL18`, What-If) | — | ✅ |
-| **Arbitrage Énergétique & Carnet Légal Unifié** (Gaz/Fioul/Élec/PAC EN 14511 $T_{\text{biv}}$, EDF Tempo + garde CRE 2026-189, Décrets 2023-641 / 2009-649 / 2020-912) | — | ✅ |
-| **Pont Matter** (UDP `5540`) + **Pont MQTT Home Assistant Auto-Discovery** (lecture seule) + **Webhooks escaladés** (`24h/72h/7j`) | — | ✅ |
-| **Mode Silence !** temporisé et restauré 24/7 par le serveur + Passerelle UART locale | ⚠️ *Manuel* | ✅ |
+| **Infrastructure requise** | **Aucune** (navigateur, PWA ou app Capacitor) | Docker sur NAS / Raspberry Pi / Linux (`HTTP :8080`) |
+| **Compatibilité 35+ marques Agua IOT + Custom** | ✅ | ✅ |
+| **Cockpit 11 interfaces, Chrono P1..P4, Horloge RTC** | ✅ | ✅ |
+| **Assistant de démarrage & Popups d'aide (`?`)** | ✅ | ✅ |
+| **Passerelle locale UART ESP32 (zéro Cloud)** | — | ✅ |
+| **Mode Silence ! temporisé & restauré 24/7** | ⚠️ *Manuel sans minuteur* | ✅ *Automatique serveur* |
+| **Métrologie trémie, Calibration & Prévision `[P10..P90]`** | — | ✅ |
+| **Supervision 4 volets (3h → 3M) & Export CSV Excel** | — | ✅ |
+| **Copilote 2R2C, What-If, Santé $K_{\text{aero}}$/RUL & Carnet légal** | — | ✅ |
+| **Pont Matter (`UDP 5540`) + MQTT + Push (`ntfy`/Discord)** | — | ✅ |
+| **Synchronisation QR Code chiffrée & Repli 4G/5G** | ✅ *(Client)* | ✅ *(Hôte LAN)* |
+
+> **Zéro donnée arbitraire imposée au premier démarrage :** un conteneur fraîchement installé démarre avec des programmes Chrono et paramètres utilisateur vierges, et ouvre automatiquement l'**Assistant d'initialisation** pour configurer votre installation ou lancer le **Mode Démo 2R2C** en un clic.
 
 ---
 
-## 🧠 Architecture Physique & Sécurité (`v2.0.1`)
+## 🚀 Installation & Prise en main rapide
 
-- **Copilote 100 % lecture seule** : aucune routine analytique, prédictive, MQTT ou Copilote n'importe ou n'appelle `execute_register_write`. Les recommandations indiquent les chemins exacts de la télécommande Nobis A10.
-- **Stockage SQLite WAL à rétention 3 étages** (`00h10` + `incremental_vacuum`) : trames brutes `30 j`, télémétrie typée `730 j`, agrégats 15 min (`telemetry_15m`) `5 ans`, résumés journaliers et carnet légal illimités.
-- **Sécurité durcie (Bug Bounty vérifié)** :
-  - Chiffrement Fernet AES-128-CBC + HMAC des secrets SQLite (`agua_password`, `container_api_token`, `mqtt_password`), transfert QR Code chiffré AES-256-GCM.
-  - Validation **anti-SSRF** stricte sur Webhooks, Passerelle UART LAN, URLs Cloud Agua personnalisées et hôte/port **Broker MQTT**.
-  - Protection anti-CSRF, CSP, bornage strict des schémas Pydantic v2, liste blanche sur `notification_preferences`, protection anti-injection pip (CWE-88) et anti-CSV injection (CWE-1236).
+### Option A — Déployer le Conteneur Compagnon « Mode + » (Recommandé)
 
----
-
-## 🏭 Marques Compatibles (Agua IOT)
-
-Nobis-Fi, MCZ (`Easy Connect` / `Plus` / `Poêle`), TurboFonte, MyPiazzetta, MySuperior, EvaCalòr / PuntoFuoco, Jolly Mec, Klover, Ravelli Wi-Fi, Bronpi, Extraflame (`Total Control 3.0`), LAMINOX, Lorflam, Moretti Design, Nordic Fire 2.0, Alfaplam, Boreal, Darwin Evolution (Cola), Elcofire, Elfire, EOSS, Fontana Forni, Fonte Flamme, Globe-fire, GO HEAT, Karmek, My Corisit, Nina, Stufe a pellet Italia, Thermoflux, TS Smart, Wi-Phire, APP-O BIOEN (Unical), ainsi que tout serveur **Agua IOT personnalisé**.
-
----
-
-## 🚀 Déploiement du Conteneur Compagnon (« Mode + »)
-
-Le conteneur fonctionne en **HTTP pur** (port `8080`) pour une installation immédiate sur NAS / Raspberry Pi / serveur Linux (`OPENBLAS_NUM_THREADS=1`). Pour un accès distant depuis Internet, placez-le derrière votre reverse-proxy HTTPS (Nginx Proxy Manager, Traefik, Synology DSM, Caddy) ou un VPN (Tailscale / WireGuard).
+Le serveur fonctionne en **HTTP pur sur votre réseau local** (sans certificat SSL complexe à gérer). Pour un accès externe sécurisé, placez-le derrière votre reverse proxy HTTPS (Nginx Proxy Manager, Traefik, Caddy, Synology) ou un VPN (Tailscale / WireGuard).
 
 ```bash
-cd backend
+git clone -b next https://github.com/malexxx/Stove-Cockpit.git
+cd Stove-Cockpit/backend
 docker compose up -d
 ```
 
-- Interface Web LAN : `http://<ip-serveur>:8080/`
-- Pont Matter local : port UDP `5540`
-- Pont MQTT Home Assistant (optionnel, lecture seule) : variables `MQTT_BROKER_HOST`, `MQTT_BROKER_PORT` (`1883`), `MQTT_USERNAME`, `MQTT_PASSWORD`
-- Appairage mobile (« Option + ») : ouvrez **Paramètres → Option + / Appairage** sur l'interface web du conteneur pour scanner le QR Code ou copier l'URL et le **Jeton API (`X-API-Key`)**.
+Ou directement en une commande Docker (architecture `linux/amd64` et `linux/arm64` — `--network host` recommandé pour la découverte mDNS **Matter** et les échanges UDP) :
+
+```bash
+docker run -d \
+  --name stove-cockpit \
+  --restart unless-stopped \
+  --network host \
+  -e OPENBLAS_NUM_THREADS=1 \
+  -v stove_cockpit_data:/app/data \
+  ghcr.io/malexxx/stove-cockpit-server:latest
+```
+
+Ouvrez ensuite **`http://<IP-DE-VOTRE-SERVEUR>:8080/`** :
+1. L'**Assistant de première connexion** s'ouvre automatiquement.
+2. Choisissez **⚙️ Configurer mon Conteneur** (liaison Cloud Agua IOT ou ESP32, capacité trémie, stock, ville météo) **OU** cliquez directement sur **🧪 Lancer le Mode Démo** pour explorer 30 jours d'historique thermique simulé.
+3. En option, ouvrez **Paramètres → Appairage Application Mobile** pour associer votre smartphone par QR Code chiffré **AES-256-GCM**.
 
 ---
 
-## 🛠️ Développement & Vérification
+### Option B — Applications Mobiles (`.apk`, `.aab`, `.ipa`) & PWA
+
+> [!IMPORTANT]
+> **Disponibilité des paquets mobiles :** les binaires compilés **Android (`.apk`, `.aab`)** et **iOS (`.ipa`)** ne sont **pas stockés dans le dépôt Git** (fichiers binaires exclus via `.gitignore`).
+
+Vous disposez de **3 moyens simples** pour installer l'application sur smartphone :
+
+1. **Installation instantanée en PWA (sans store, Android & iPhone)** : ouvrez `http://<IP-SERVEUR>:8080/` depuis Chrome (Android) ou Safari (iOS) → *« Ajouter à l'écran d'accueil »*.
+2. **Téléchargement via GitHub Releases / GitHub Actions** :
+   - Les workflows CI ([android-release.yml](.github/workflows/android-release.yml) et [ios-release.yml](.github/workflows/ios-release.yml)) compilent automatiquement les paquets **`.apk`**, **`.aab`** et **`.ipa` (non signé / sideloading)** et les joignent aux [**GitHub Releases**](https://github.com/malexxx/Stove-Cockpit/releases) ainsi qu'aux artefacts **Actions** à chaque mise à jour du frontend.
+3. **Compilation locale depuis les sources Capacitor** :
+   ```bash
+   cd frontend
+   npm ci && npm run build
+   npx cap sync
+   # Android (.apk / .aab) via Android Studio ou Gradle :
+   cd android && ./gradlew assembleDebug bundleDebug
+   # iOS (.ipa) sur macOS via Xcode :
+   npx cap open ios
+   ```
+
+---
+
+## 🏭 Marques Compatibles (35+ constructeurs Micronova / Agua IOT)
+
+**Nobis-Fi**, **MCZ** (*Easy Connect / Plus / Poêle*), **TurboFonte**, **MyPiazzetta**, **MySuperior**, **EvaCalòr / PuntoFuoco**, **Jolly Mec**, **Klover**, **Ravelli Wi-Fi**, **Bronpi**, **Extraflame** (*Total Control 3.0*), **LAMINOX**, **Lorflam**, **Moretti Design**, **Nordic Fire 2.0**, **Alfaplam**, **Boreal**, **Darwin Evolution (Cola)**, **Elcofire**, **Elfire**, **EOSS**, **Fontana Forni**, **Fonte Flamme**, **Globe-fire**, **GO HEAT**, **Karmek**, **My Corisit**, **Nina**, **Stufe a pellet Italia**, **Thermoflux**, **TS Smart**, **Wi-Phire**, **APP-O BIOEN (Unical)**, ainsi que **tout serveur Agua IOT personnalisé** (URL API + Customer Code configurables).
+
+---
+
+## 🛠️ Architecture Technique & Modèles Scientifiques (`v2.0.2`)
+
+### Vue d'ensemble du système hybride
+
+```mermaid
+flowchart LR
+    subgraph Clients["Clients (Web PWA · Android/iOS Capacitor · Voix)"]
+        UI["Frontend SPA + 11 Cockpits<br/>+ Onboarding & Help Popups"]
+        WD["weather_direct.js<br/>(Hors conteneur uniquement)"]
+        VOICE["Google Home / Apple Home<br/>Home Assistant"]
+    end
+
+    subgraph Container["Conteneur Compagnon Mode + (FastAPI HTTP :8080 · UID 10001)"]
+        API["API REST + Flux SSE<br/>Anti-SSRF · Pydantic v2"]
+        ENG["Moteurs Physiques 100 % Lecture Seule<br/>2R2C · IMQ · Huber-Ridge WCP/ACI<br/>K_aero · Siegert · EWMA/CUSUM · RUL"]
+        SQL["SQLite Multi-Bases WAL<br/>sys + simulation / agua_cloud / local_gateway"]
+        MAT["Pont Matter Local<br/>Node.js UDP 5540"]
+        MQTT["Pont MQTT Auto-Discovery<br/>Read-Only Analytics"]
+    end
+
+    subgraph Stove["Poêle & Environnement"]
+        AGUA["Cloud Agua IOT<br/>(35+ Marques)"]
+        ESP["Passerelle UART ESP32<br/>(Bus Série Micronova)"]
+        OM["Open-Meteo<br/>AROME + ECMWF IFS"]
+    end
+
+    UI -->|"Mode + LAN"| API
+    UI -.->|"Mode Autonome / Repli 4G"| AGUA
+    UI -.->|"Hors Conteneur"| WD
+    WD -.-> OM
+    API --> ENG --> SQL
+    API <--> AGUA
+    API <--> ESP
+    API --> OM
+    API --> MAT <--> VOICE
+    ENG --> MQTT --> VOICE
+```
+
+### Briques algorithmiques & métrologiques embarquées
+
+1. **Décodage dynamique Micronova & Garde 32768 (`telemetry/dynamic_engine.py`, `decoder.py`)**
+   - Résolution canonique des registres `/deviceGetRegistersMap` (`SET` / `GET` / `ENABLE`, masques binaires, formules dynamiques) et détection automatique des capacités (Air simple, Air canalisé `SX` / `DX`, Hydro, Comfort Clima scriptable).
+   - Interception systématique de la sentinelle matérielle **`32768` (`0x8000`)** par masque bit-à-bit (`sensor_glitch_mask`) avant tout calcul statistique.
+2. **Métrologie gravimétrique IMQ (`src/calibration/nobis_calibration.py`)**
+   - Intégration du débit granulés par palier `P0..P8` pondéré par le facteur combustible appris **`k_intrinsic`** et recalé sur l'ancre physique **12 %** (*réserve granulés*) + confirmations utilisateur (`?`).
+3. **Jumeau thermique 2R2C & Zone (`analytics/thermal_model.py`, `telemetry/digital_twin.py`)**
+   - Identification par moindres carrés récursifs (RLS) à facteur d'oubli sur les phases de chauffe/refroidissement : constante de temps lente $\tau_{\text{slow}}$ (h), coefficient global de déperditions $H_{\text{eff}}$ (W/K), couplage inter-zones (Salon / `SX` / `DX`), apports solaires façade (`global_tilted_irradiance`) et détection de chute brutale (aération / fenêtre ouverte `-2 °C`).
+4. **Prévision de consommation & rupture de stock (`analytics/forecast.py`)**
+   - Régression robuste **Huber-Ridge** bayésienne sur DJU COSTIC (base `19 °C`) et historique journalier (`daily_energy_summary`), couplée à une **Conformal Prediction** (**Split-WCP & ACI**) fournissant des bornes calibrées **`[P10, P50, P90]`**.
+5. **Supervision prédictive & Aéraulique coaxiale (`analytics/stability.py`, `predictive_health.py`)**
+   - Filtrage stationnaire exclusivement en régime établi (`TRAVAIL`, sans changement de consigne), masquage des épisodes venteux (`> 40 / 55 km/h`) et **compensation quadratique du vent** sur $K_{\text{aero}} - \hat{c}_w v^2$.
+   - Calcul des pertes sensibles de **Siegert**, suivi de ligne de base Phase I (auto-réinitialisée sur `maintenance_events.resets_baseline = 1`), cartes de contrôle **EWMA + CUSUM** avec hystérésis 2 jours, estimation **Theil-Sen** du **RUL** (*Remaining Useful Life* en jours) et matrice précoce sur **6 familles de pannes (`AL02` à `AL18`)**.
+   - Escalade intelligente des alertes (`process_stateful_alert`, cooldowns `24h → 72h → 7j`) et acquittement utilisateur.
+6. **Sécurité & durcissement de production**
+   - Secrets SQLite chiffrés par **Fernet** (`AES-128-CBC + HMAC`, clé `0600`) ; transfert d'appairage QR chiffré de bout en bout en **AES-256-GCM**.
+   - Filtrage **anti-SSRF** strict sur Webhooks, Passerelle UART locale, URLs Cloud Agua personnalisées et Broker MQTT ; protection anti-injection `pip` (`CWE-88`), anti-CSV formula injection (`CWE-1236`), validation stricte **Pydantic v2** (`extra="ignore"`, bornage explicite), conteneur rootless (`UID 10001` via `setpriv` + `tini`), image nettoyée de `setuptools < 84.1.0` (y compris roues `ensurepip/_bundled`) et **SBOM / Provenance OCI**.
+   - Politique de rétention SQLite 3 étages avec `auto_vacuum = INCREMENTAL` (`30 j` trames brutes, `730 j` télémétrie typée, `5 ans` agrégats 15 min, carnet légal illimité).
+
+---
+
+## 🧪 Développement, Linting & Tests
 
 ### Frontend (`frontend/`)
 ```bash
 cd frontend
 npm ci
-npm test
-npm run build
-npx cap sync
+npm test          # Vitest (providers, sécurité AES-GCM, formule Micronova, météo)
+npm run build     # Compilation SPA + Tailwind CSS v4
 ```
 
-### Backend (`backend/`)
+### Backend & Contrôles globaux (`backend/`)
 ```bash
+python -m ruff check backend scripts
+python scripts/sync_version.py --check
+node --check backend/matter_bridge/bridge.mjs
+
 cd backend
 pip install -r requirements-dev.txt
-OPENBLAS_NUM_THREADS=1 pytest -q --ignore=tests/test_ui_playwright.py tests
-python server.py --host 0.0.0.0 --port 8080
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 pytest -q --ignore=tests/test_ui_playwright.py tests
 ```
 
 ---
 
 ## ⚖️ Avertissement & Licence
 
-- **Avertissement** : projet communautaire indépendant, **non affilié à Nobis S.r.l., Micronova S.r.l. ou tout autre constructeur cité**. Les marques citées restent la propriété de leurs détenteurs respectifs.
-- **Licence** : MIT.
+- **Avertissement** : projet communautaire indépendant, **non affilié à Nobis S.r.l., Micronova S.r.l. ou tout autre constructeur cité**. Les marques restent la propriété de leurs détenteurs respectifs.
+- **Licence** : [MIT](LICENSE).

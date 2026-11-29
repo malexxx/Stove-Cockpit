@@ -149,6 +149,10 @@ async def _validate_and_normalize_settings(raw_dict: dict) -> None:
     if "cockpit_ui_mode" in raw_dict:
         mode_val = str(raw_dict["cockpit_ui_mode"] or "").strip()
         raw_dict["cockpit_ui_mode"] = mode_val if mode_val in VALID_COCKPIT_UI_MODES else "triarc"
+    if "setup_completed" in raw_dict:
+        raw_sc = raw_dict["setup_completed"]
+        sc_truthy = raw_sc is True or str(raw_sc).strip().lower() in ("1", "true", "yes", "on")
+        raw_dict["setup_completed"] = "1" if sc_truthy else "0"
 
 
 def _persist_settings_dict(raw_dict: dict) -> None:
@@ -158,6 +162,13 @@ def _persist_settings_dict(raw_dict: dict) -> None:
             if v is not None and str(v) != "********":
                 stored_val = encrypt_setting_value(str(k), str(v))
                 conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (str(k), stored_val))
+        if "hopper_capacity_kg" in raw_dict:
+            try:
+                cap_val = float(str(raw_dict["hopper_capacity_kg"]).strip())
+                if 5.0 <= cap_val <= 500.0:
+                    conn.execute("UPDATE house_profile SET hopper_capacity_kg = ? WHERE id = 1", (cap_val,))
+            except (ValueError, TypeError):
+                pass
         conn.commit()
     finally:
         conn.close()

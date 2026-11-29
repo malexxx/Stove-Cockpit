@@ -19,13 +19,13 @@ FROM python:3.12-slim-trixie
 
 LABEL org.opencontainers.image.title="Stove Cockpit Server" \
     org.opencontainers.image.description="Supervision 24/7, historique SQLite et passerelle Matter locale pour poêles Micronova (HTTP pur)" \
-    org.opencontainers.image.version="2.0.1" \
+    org.opencontainers.image.version="2.0.2" \
     org.opencontainers.image.licenses="MIT" \
     org.opencontainers.image.source="https://github.com/malexxx/Stove-Cockpit" \
     org.opencontainers.image.vendor="Stove Cockpit"
 
-ARG APP_VERSION=2.0.1
-ARG DOCKER_VERSION=v2.0.1
+ARG APP_VERSION=2.0.2
+ARG DOCKER_VERSION=v2.0.2
 ARG GIT_COMMIT=""
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -55,7 +55,12 @@ WORKDIR /app
 
 COPY backend/requirements.txt .
 RUN python -m pip install --no-cache-dir --upgrade pip "setuptools>=84.1.0" wheel \
-    && pip install --no-cache-dir -r requirements.txt
+    && pip install --no-cache-dir -r requirements.txt \
+    && rm -rf /usr/local/lib/python*/ensurepip/_bundled/setuptools*.whl \
+              /usr/share/python-wheels/setuptools*.whl \
+              /usr/lib/python3/dist-packages/setuptools* \
+              /usr/lib/python3/dist-packages/pkg_resources* \
+              /root/.cache
 
 COPY shared/ /app/shared/
 COPY backend/ /app/

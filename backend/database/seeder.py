@@ -226,6 +226,35 @@ def seed_simulation_db_if_empty() -> None:
             batch_rows.append(tuple(row_dict[c] for c in cols))
 
         conn.executemany(f"INSERT INTO telemetry ({', '.join(cols)}) VALUES ({placeholders})", batch_rows)
+        demo_registers = {
+            "power_level": 4.0,
+            "fun_auto_set": 1.0,
+            "temp_amb_setpoint": 20.0,
+            "fan_front_speed": 8.0,
+            "duct_left_setpoint": 20.0,
+            "duct_right_setpoint": 20.0,
+            "chrono_p1_start_set": 48.0,
+            "chrono_p1_stop_set": 63.0,
+            "chrono_p1_days_mask": 127.0,
+            "chrono_p1_power_set": 5.0,
+            "chrono_p1_temperature_set": 20.0,
+            "chrono_p1_tcanr_set": 20.0,
+            "chrono_p1_tcanl_set": 20.0,
+            "chrono_p2_start_set": 111.0,
+            "chrono_p2_stop_set": 135.0,
+            "chrono_p2_days_mask": 127.0,
+            "chrono_p2_power_set": 5.0,
+            "chrono_p2_temperature_set": 20.0,
+            "chrono_p2_tcanr_set": 20.0,
+            "chrono_p2_tcanl_set": 20.0,
+            "cat_service_hours": 1420.0,
+        }
+        now_iso = now.isoformat(timespec="seconds")
+        for rk, rval in demo_registers.items():
+            conn.execute(
+                "UPDATE registers_catalog SET current_val = ?, updated_at = ? WHERE reg_key = ?",
+                (rval, now_iso, rk),
+            )
         rollup_telemetry_15m(conn, since_epoch=0, until_epoch=int(now.timestamp()) + 900)
         from analytics.forecast import rollup_daily_summary
 
