@@ -87,6 +87,7 @@ jobs:
         id: ver
         run: |
           echo "code=$((${GITHUB_RUN_NUMBER:-1}))" >> "$GITHUB_OUTPUT"
+          echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"
       - name: Build Signed Release AAB & APK
         if: steps.keystore.outputs.signed == 'true'
         working-directory: frontend/android
@@ -138,7 +139,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('{0}-prerelease', github.ref_name) }}
-          name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('Stove Cockpit ({0} build)', github.ref_name) }}
+          name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('Stove Cockpit v{0} ({1} build)', steps.ver.outputs.version, github.ref_name) }}
           files: |
             release-assets/*.apk
             release-assets/*.aab

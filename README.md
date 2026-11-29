@@ -1,8 +1,8 @@
-# 🔥 Stove Cockpit `v2.0.2`
+# 🔥 Stove Cockpit `v2.0.4`
 
 ### Transformez votre poêle à granulés Micronova / Agua IOT en chauffage intelligent, prédictif et pilotable à la voix — sans compromis sur la sécurité matérielle.
 
-![Version](https://img.shields.io/badge/version-2.0.2-orange?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-2.0.4-orange?style=for-the-badge)
 ![Architecture](https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED?style=for-the-badge&logo=docker&logoColor=white)
 ![Matter](https://img.shields.io/badge/Matter-Local%20UDP%205540-00B4D8?style=for-the-badge)
 ![Home Assistant](https://img.shields.io/badge/Home%20Assistant-MQTT%20Auto--Discovery-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white)
@@ -43,9 +43,9 @@
 
 ## 🔄 Deux façons d'utiliser Stove Cockpit (et un passage transparent de l'une à l'autre)
 
-| Fonctionnalité | ☁️ Mode Autonome / Repli 4G / Démo | ✨ Conteneur Compagnon « Mode + » (`v2.0.2`) |
+| Fonctionnalité | ☁️ Mode Autonome / Repli 4G / Démo | ✨ Conteneur Compagnon « Mode + » (`v2.0.4`) |
 | :--- | :---: | :---: |
-| **Infrastructure requise** | **Aucune** (navigateur, PWA ou app Capacitor) | Docker sur NAS / Raspberry Pi / Linux (`HTTP :8080`) |
+| **Infrastructure requise** | **Aucune** (navigateur, PWA ou app Capacitor) | Docker sur NAS / Raspberry Pi / Linux (`HTTP :1221`) |
 | **Compatibilité 35+ marques Agua IOT + Custom** | ✅ | ✅ |
 | **Cockpit 11 interfaces, Chrono P1..P4, Horloge RTC** | ✅ | ✅ |
 | **Assistant de démarrage & Popups d'aide (`?`)** | ✅ | ✅ |
@@ -63,32 +63,137 @@
 
 ## 🚀 Installation & Prise en main rapide
 
-### Option A — Déployer le Conteneur Compagnon « Mode + » (Recommandé)
+### Option A — Déployer le Conteneur Compagnon « Mode + » via Docker Compose (Port `1221`)
 
-Le serveur fonctionne en **HTTP pur sur votre réseau local** (sans certificat SSL complexe à gérer). Pour un accès externe sécurisé, placez-le derrière votre reverse proxy HTTPS (Nginx Proxy Manager, Traefik, Caddy, Synology) ou un VPN (Tailscale / WireGuard).
+Le serveur fonctionne en **HTTP pur sur votre réseau local** (sans certificat SSL complexe à gérer). Pour un accès externe sécurisé, placez-le derrière votre reverse proxy HTTPS (Nginx Proxy Manager, Traefik, Reverse Proxy Synology) ou un VPN (Tailscale / WireGuard).
+
+Créez un fichier **`docker-compose.yml`** (déjà fourni à la racine du dépôt) :
+
+```yaml
+services:
+  stove-cockpit-server:
+    image: ghcr.io/malexxx/stove-cockpit-server:latest
+    # Miroir Docker Hub : malexxx/stove-cockpit-server:latest (ou :next pour les pré-versions)
+    container_name: stove-cockpit
+    restart: unless-stopped
+    ports:
+      - "1221:8080"       # Interface Web & API HTTP (port hôte fixe 1221 -> conteneur 8080)
+      - "5540:5540/udp"   # Pont Thermostat Matter local (UDP)
+      - "5540:5540/tcp"   # Pont Thermostat Matter local (TCP)
+    volumes:
+      # Persistance obligatoire (SQLite, .secret.key, MAJ internes, sauvegardes ZIP, Matter)
+      - stove_data:/app/data
+    environment:
+      - TZ=Europe/Paris
+      - OPENBLAS_NUM_THREADS=1
+      - OMP_NUM_THREADS=1
+      - MKL_NUM_THREADS=1
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  stove_data:
+    name: stove_cockpit_data
+```
+
+Lancez ensuite le conteneur en arrière-plan :
 
 ```bash
-git clone -b next https://github.com/malexxx/Stove-Cockpit.git
-cd Stove-Cockpit/backend
 docker compose up -d
 ```
 
-Ou directement en une commande Docker (architecture `linux/amd64` et `linux/arm64` — `--network host` recommandé pour la découverte mDNS **Matter** et les échanges UDP) :
+Ou en une seule commande `docker run` (`linux/amd64` & `linux/arm64`) :
 
 ```bash
 docker run -d \
   --name stove-cockpit \
   --restart unless-stopped \
-  --network host \
+  -p 1221:8080 \
+  -p 5540:5540/udp \
+  -p 5540:5540/tcp \
+  -e TZ=Europe/Paris \
   -e OPENBLAS_NUM_THREADS=1 \
   -v stove_cockpit_data:/app/data \
   ghcr.io/malexxx/stove-cockpit-server:latest
 ```
 
-Ouvrez ensuite **`http://<IP-DE-VOTRE-SERVEUR>:8080/`** :
+Ouvrez ensuite **`http://<IP-DE-VOTRE-SERVEUR>:1221/`** :
 1. L'**Assistant de première connexion** s'ouvre automatiquement.
 2. Choisissez **⚙️ Configurer mon Conteneur** (liaison Cloud Agua IOT ou ESP32, capacité trémie, stock, ville météo) **OU** cliquez directement sur **🧪 Lancer le Mode Démo** pour explorer 30 jours d'historique thermique simulé.
-3. En option, ouvrez **Paramètres → Appairage Application Mobile** pour associer votre smartphone par QR Code chiffré **AES-256-GCM**.
+3. En option, ouvrez **Paramètres → Appairage Application Mobile** pour associer votre smartphone par QR Code chiffré **AES-256-GCM** (synchronisation bidirectionnelle avec **priorité automatique au conteneur** en cas de conflit).
+
+---
+
+### 📦 Tutoriel complet — Installation sur NAS Synology (DSM 7.2+ / Container Manager)
+
+Suivez ce guide pas à pas pour installer Stove Cockpit de manière **durable** sur votre NAS Synology (sans jamais perdre vos données ni changer de port au redémarrage).
+
+#### Étape 1 — Créer le dossier persistant dans File Station
+1. Ouvrez **File Station** sur DSM.
+2. Ouvrez le dossier partagé **`docker`** (créé automatiquement par le paquet *Container Manager*).
+3. Créez un nouveau sous-dossier nommé **`stove-cockpit`** (chemin complet : `/volume1/docker/stove-cockpit`).
+   > *Astuce : le conteneur ajuste automatiquement ses permissions (`UID 10001`) sur `/app/data` au démarrage — aucune commande SSH ni `chmod` manuel n'est nécessaire.*
+
+#### Méthode A (Recommandée) — Installation en 1 minute via « Projet » (Docker Compose)
+1. Ouvrez **Container Manager** sur DSM → onglet **Projet** → cliquez sur **Créer**.
+2. Renseignez :
+   - **Nom du projet** : `stove-cockpit`
+   - **Chemin** : sélectionnez `/docker/stove-cockpit`
+   - **Source** : choisissez **Créer un fichier docker-compose.yml**
+3. Collez la configuration prête à l'emploi suivante :
+   ```yaml
+   services:
+     stove-cockpit-server:
+       image: malexxx/stove-cockpit-server:latest
+       # Remplacez :latest par :next si vous souhaitez suivre les pré-versions
+       container_name: stove-cockpit
+       restart: unless-stopped
+       ports:
+         - "1221:8080"
+         - "5540:5540/udp"
+         - "5540:5540/tcp"
+       volumes:
+         - /volume1/docker/stove-cockpit:/app/data
+       environment:
+         - TZ=Europe/Paris
+         - OPENBLAS_NUM_THREADS=1
+         - OMP_NUM_THREADS=1
+         - MKL_NUM_THREADS=1
+       healthcheck:
+         test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+         interval: 30s
+         timeout: 5s
+         retries: 3
+         start_period: 15s
+   ```
+   *(Ajustez `/volume1/...` si votre dossier partagé `docker` réside sur `/volume2`.)*
+4. Cliquez sur **Suivant** (passez le portail web sauf besoin spécifique), puis **Terminé**.
+5. Ouvrez **`http://<IP-DE-VOTRE-SYNOLOGY>:1221/`** dans votre navigateur !
+
+#### Méthode B — Installation manuelle via « Registre / Conteneur » (les 3 pièges à éviter)
+Si vous préférez l'assistant visuel classique au lieu d'un Projet :
+1. **Registre** : recherchez **`malexxx/stove-cockpit-server`** (ou ajoutez `ghcr.io/malexxx/stove-cockpit-server`) et téléchargez le tag **`latest`** (ou **`next`**).
+2. **Conteneur → Créer** → **Paramètres généraux** :
+   - ⚠️ **Cochez impérativement « Activer le redémarrage automatique »** (indispensable pour garantir une reprise après coupure NAS).
+3. **Paramètres de ports** :
+   - ⚠️ **Ne laissez JAMAIS le port local sur `Automatique`** (sinon Docker attribue un port aléatoire type `32791` qui change à chaque redémarrage du conteneur !).
+   - Saisissez manuellement les 3 redirections fixes :
+     - Port local **`1221`** → Port du conteneur **`8080`** (`TCP`)
+     - Port local **`5540`** → Port du conteneur **`5540`** (`UDP`)
+     - Port local **`5540`** → Port du conteneur **`5540`** (`TCP`)
+4. **Paramètres de volume** → **Ajouter un dossier** :
+   - Dossier NAS : `/docker/stove-cockpit` → Chemin d'accès : **`/app/data`** (**Lecture/Écriture**).
+5. Démarrez le conteneur et ouvrez **`http://<IP-DE-VOTRE-SYNOLOGY>:1221/`**.
+
+#### Réglages Synology utiles (Pare-feu, Matter mDNS & HTTPS externe)
+- **Pare-feu DSM activé ?** (*Panneau de configuration → Sécurité → Pare-feu → Modifier les règles*) : autorisez les ports **`TCP 1221`** et **`UDP/TCP 5540`** pour votre réseau local (`192.168.0.0 / 255.255.0.0`).
+- **Pont Matter non détecté en mode `bridge` ?** Les annonces mDNS de Google Home / Apple Maison nécessitent parfois le réseau **`host`** sur Synology. Dans ce cas, passez le mode réseau à `host` et ajoutez `--port 1221` à la commande d'exécution (`python server.py --host 0.0.0.0 --port 1221 ...`) — ou connectez-vous sur `:8080`.
+- **Accès HTTPS externe sans exposer le conteneur en direct** : *Panneau de configuration → Portail de connexion → Avancé → Proxy inversé* → créez une règle `https://poele.votre-domaine.fr:443` → `http://127.0.0.1:1221` (pensez aussi à ajouter les en-têtes WebSocket pour le flux temps réel SSE).
+- **Mises à jour internes sans recréer le conteneur** : depuis **Paramètres → État Système & Maintenance**, choisissez librement votre canal (**`main`** ou **`next`**) et mettez à jour en 1 clic sans perdre `/app/data`.
 
 ---
 
@@ -97,12 +202,13 @@ Ouvrez ensuite **`http://<IP-DE-VOTRE-SERVEUR>:8080/`** :
 > [!IMPORTANT]
 > **Disponibilité des paquets mobiles :** les binaires compilés **Android (`.apk`, `.aab`)** et **iOS (`.ipa`)** ne sont **pas stockés dans le dépôt Git** (fichiers binaires exclus via `.gitignore`).
 
-Vous disposez de **3 moyens simples** pour installer l'application sur smartphone :
+Vous disposez de **4 moyens simples** pour installer et mettre à jour l'application sur smartphone :
 
-1. **Installation instantanée en PWA (sans store, Android & iPhone)** : ouvrez `http://<IP-SERVEUR>:8080/` depuis Chrome (Android) ou Safari (iOS) → *« Ajouter à l'écran d'accueil »*.
-2. **Téléchargement via GitHub Releases / GitHub Actions** :
+1. **Bouton intégré « 📲 Vérifier / Télécharger l'APK Android »** : disponible directement dans **Paramètres** (et dans **Appairage Application Mobile**) pour détecter la dernière version sur GitHub Releases et télécharger l'`.apk` en un clic (avec conteneur ou en mode autonome).
+2. **Installation instantanée en PWA (sans store, Android & iPhone)** : ouvrez `http://<IP-SERVEUR>:1221/` depuis Chrome (Android) ou Safari (iOS) → *« Ajouter à l'écran d'accueil »* (mise à jour automatique sur iOS & Android).
+3. **Téléchargement manuel via GitHub Releases / GitHub Actions** :
    - Les workflows CI ([android-release.yml](.github/workflows/android-release.yml) et [ios-release.yml](.github/workflows/ios-release.yml)) compilent automatiquement les paquets **`.apk`**, **`.aab`** et **`.ipa` (non signé / sideloading)** et les joignent aux [**GitHub Releases**](https://github.com/malexxx/Stove-Cockpit/releases) ainsi qu'aux artefacts **Actions** à chaque mise à jour du frontend.
-3. **Compilation locale depuis les sources Capacitor** :
+4. **Compilation locale depuis les sources Capacitor** :
    ```bash
    cd frontend
    npm ci && npm run build
@@ -121,7 +227,7 @@ Vous disposez de **3 moyens simples** pour installer l'application sur smartphon
 
 ---
 
-## 🛠️ Architecture Technique & Modèles Scientifiques (`v2.0.2`)
+## 🛠️ Architecture Technique & Modèles Scientifiques (`v2.0.4`)
 
 ### Vue d'ensemble du système hybride
 

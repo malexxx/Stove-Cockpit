@@ -1,17 +1,34 @@
+# ==============================================================================
+# 🔥 Stove Cockpit — Serveur Compagnon « Mode + » (Docker Compose)
+# Interface Web & API : http://<IP-SERVEUR-OU-NAS>:1221/
+# ==============================================================================
 services:
   stove-cockpit-server:
     image: ghcr.io/malexxx/stove-cockpit-server:latest
-    container_name: stove-cockpit-server
+    # Miroir Docker Hub : malexxx/stove-cockpit-server:latest (ou :next pour les pré-versions)
+    container_name: stove-cockpit
     restart: unless-stopped
     ports:
-      - "8080:8080"
-      - "5540:5540/udp"
+      - "1221:8080"       # Interface Web & API HTTP (port hôte fixe 1221 -> conteneur 8080)
+      - "5540:5540/udp"   # Pont Thermostat Matter local (UDP)
+      - "5540:5540/tcp"   # Pont Thermostat Matter local (TCP)
     volumes:
-      # Persistance obligatoire (SQLite, .secret.key, Matter).
+      # Persistance complète obligatoire : bases SQLite, clé .secret.key,
+      # mises à jour internes, sauvegardes ZIP et état Matter.
+      # Sur Synology, remplacez éventuellement `stove_data` par `/volume1/docker/stove-cockpit`
       - stove_data:/app/data
     environment:
       - TZ=Europe/Paris
-      - DB_PATH=/app/data/stove_cockpit.db
+      - OPENBLAS_NUM_THREADS=1
+      - OMP_NUM_THREADS=1
+      - MKL_NUM_THREADS=1
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
 
 volumes:
   stove_data:
+    name: stove_cockpit_data

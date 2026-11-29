@@ -975,3 +975,76 @@ class TestSelfUpdateSystem(BugBountyTestCase):
                 server_mod._run_server(["--host", "127.0.0.1", "--port", "8080"])
             self.assertEqual(cm.exception.code, EXIT_CODE_RELOAD)
         lc.reset_reload_requested()
+
+    def test_check_android_apk_release_prefers_signed_and_falls_back(self):
+        from fastapi.testclient import TestClient
+        import main as app_main
+        from services.update_service import check_android_apk_release
+
+        class _FakeApkClient:
+            async def get(self, url: str, **_kwargs):
+                if url.endswith("/releases/tags/next-prerelease"):
+                    return _FakeResp(404, json_data={})
+                if url.endswith("/releases/latest"):
+                    return _FakeResp(
+                        200,
+                        json_data={
+                            "tag_name": "v2.0.3",
+                            "name": "Stove Cockpit v2.0.3",
+                            "html_url": "https://github.com/malexxx/Stove-Cockpit/releases/tag/v2.0.3",
+                            "published_at": "2026-11-29T21:00:00Z",
+                            "assets": [
+                                {
+                                    "name": "StoveCockpit-v2.0.3-debug.apk",
+                                    "size": 12000000,
+                                    "browser_download_url": "https://github.com/malexxx/Stove-Cockpit/releases/download/v2.0.3/StoveCockpit-v2.0.3-debug.apk",
+                                },
+                                {
+                                    "name": "StoveCockpit-v2.0.3.apk",
+                                    "size": 10485760,
+                                    "browser_download_url": "https://github.com/malexxx/Stove-Cockpit/releases/download/v2.0.3/StoveCockpit-v2.0.3.apk",
+                                },
+                            ],
+                        },
+                    )
+                if url.endswith("/releases/tags/main-prerelease"):
+                    return _FakeResp(
+                        200,
+                        json_data={
+                            "tag_name": "main-prerelease",
+                            "name": "Stove Cockpit v2.0.3 (main build)",
+                            "html_url": "https://github.com/malexxx/Stove-Cockpit/releases/tag/main-prerelease",
+                            "assets": [
+                                {
+                                    "name": "StoveCockpit-main.apk",
+                                    "size": 9500000,
+                                    "browser_download_url": "https://github.com/malexxx/Stove-Cockpit/releases/download/main-prerelease/StoveCockpit-main.apk",
+                                }
+                            ],
+                        },
+                    )
+                return _FakeResp(404, json_data={})
+
+        @asynccontextmanager
+        async def _fake_borrow(timeout: float = 15.0):
+            yield _FakeApkClient()
+
+        with patch("services.update_service.borrow_http_client", _fake_borrow):
+            res_next = asyncio.run(check_android_apk_release("next"))
+            self.assertEqual(res_next["status"], "ok")
+            self.assertTrue(res_next["fallback_used"])
+            self.assertEqual(res_next["resolved_channel"], "releases")
+            self.assertEqual(res_next["apk_version"], "2.0.3")
+            self.assertEqual(res_next["asset_name"], "StoveCockpit-v2.0.3.apk")
+            self.assertFalse(res_next["is_debug"])
+
+            res_main = asyncio.run(check_android_apk_release("main"))
+            self.assertEqual(res_main["apk_version"], "2.0.3")
+            self.assertEqual(res_main["asset_name"], "StoveCockpit-main.apk")
+
+            with TestClient(app_main.app) as client:
+                r = client.get("/api/system/mobile-app/android?channel=main")
+                self.assertEqual(r.status_code, 200)
+                self.assertEqual(r.json()["asset_name"], "StoveCockpit-main.apk")
+                r_bad = client.get("/api/system/mobile-app/android?channel=invalid")
+                self.assertEqual(r_bad.status_code, 400)

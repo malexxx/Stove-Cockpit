@@ -30,7 +30,7 @@ from services.update_bootstrap import (
     rollback_after_boot_failure,
 )
 
-IMAGE_CODE_VERSION = "2.0.3"
+IMAGE_CODE_VERSION = "2.0.4"
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger("nobis.server")

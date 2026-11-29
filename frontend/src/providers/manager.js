@@ -12,6 +12,25 @@ import { WeatherDirectClient } from "./weather_direct.js";
 import { FRONTEND_VERSION, FRONTEND_VERSION_TAG, formatVersionTag, versionsDiffer } from "../version.js";
 import { SYNCABLE_CLOUD_KEYS, decryptCredEnvelope, encryptCredEnvelope } from "../security/cred_envelope.js";
 
+const GITHUB_APK_REPO = "malexxx/Stove-Cockpit";
+
+function _compareSemver(v1, v2) {
+  const parse = (s) => {
+    const m = String(s || "").trim().match(/^v?(\d+(?:\.\d+)*)/);
+    return m ? m[1].split(".").map((n) => Number.parseInt(n, 10) || 0) : [0];
+  };
+  const a = parse(v1);
+  const b = parse(v2);
+  const maxLen = Math.max(a.length, b.length);
+  for (let i = 0; i < maxLen; i += 1) {
+    const x = a[i] || 0;
+    const y = b[i] || 0;
+    if (x > y) return 1;
+    if (x < y) return -1;
+  }
+  return 0;
+}
+
 export class ProviderManager {
   constructor() {
     this.agua = new AguaDirectProvider();
@@ -837,6 +856,112 @@ export class ProviderManager {
   async createCloudSyncTicket(extraHeaders = {}) {
     this._requireContainer("La génération du QR Code de synchronisation");
     return this._containerJson("/api/system/cloud-credentials/ticket", { method: "POST", headers: extraHeaders });
+  }
+
+  async checkAndroidApk({ channel = "" } = {}) {
+    const cleanChan = String(channel || "").trim().toLowerCase();
+    if (this.isContainerActive()) {
+      const qs = cleanChan ? `?channel=${encodeURIComponent(cleanChan)}` : "";
+      const data = await this._containerJson(`/api/system/mobile-app/android${qs}`);
+      const apkVer = String(data?.apk_version || "");
+      return {
+        ...data,
+        installed_version: FRONTEND_VERSION,
+        update_available: Boolean(apkVer && _compareSemver(apkVer, FRONTEND_VERSION) > 0),
+      };
+    }
+
+    const reqChan = ["main", "next", "releases"].includes(cleanChan) ? cleanChan : "main";
+    const urls = {
+      next: `https://api.github.com/repos/${GITHUB_APK_REPO}/releases/tags/next-prerelease`,
+      main: `https://api.github.com/repos/${GITHUB_APK_REPO}/releases/tags/main-prerelease`,
+      releases: `https://api.github.com/repos/${GITHUB_APK_REPO}/releases/latest`,
+    };
+    const order = [reqChan, ...["releases", "main", "next"].filter((c) => c !== reqChan)];
+    let lastNetworkErr = null;
+
+    for (const matchedChan of order) {
+      let resp;
+      try {
+        resp = await fetch(urls[matchedChan], { headers: { Accept: "application/vnd.github+json" } });
+      } catch (err) {
+        lastNetworkErr = err;
+        continue;
+      }
+      if (!resp.ok) {
+        if (resp.status !== 404) {
+          lastNetworkErr = new Error(`GitHub a répondu HTTP ${resp.status}.`);
+        }
+        continue;
+      }
+      const data = await resp.json().catch(() => null);
+      const assets = Array.isArray(data?.assets) ? data.assets : [];
+      const apks = assets.filter((a) => {
+        const name = String(a?.name || "").toLowerCase();
+        const dl = String(a?.browser_download_url || "").trim();
+        return name.endsWith(".apk") && dl.startsWith(`https://github.com/${GITHUB_APK_REPO}/releases/download/`);
+      });
+      if (apks.length === 0) continue;
+      apks.sort((a, b) => Number(String(a.name).toLowerCase().endsWith("-debug.apk")) - Number(String(b.name).toLowerCase().endsWith("-debug.apk")));
+      const asset = apks[0];
+
+      const tagName = String(data?.tag_name || "").trim();
+      let apkVer = "";
+      if (/^v?\d+\.\d+/.test(tagName)) {
+        apkVer = tagName.replace(/^v/i, "");
+      } else {
+        const m = String(data?.name || "").match(/\bv?(\d+\.\d+(?:\.\d+)*)\b/);
+        if (m) apkVer = m[1];
+      }
+      if (!apkVer && (matchedChan === "main" || matchedChan === "next")) {
+        try {
+          const vr = await fetch(`https://raw.githubusercontent.com/${GITHUB_APK_REPO}/${matchedChan}/VERSION`);
+          if (vr.ok) {
+            const rawV = (await vr.text()).trim().replace(/^v/i, "");
+            if (/^\d+\.\d+/.test(rawV)) apkVer = rawV;
+          }
+        } catch {
+          // repli silencieux
+        }
+      }
+
+      const assetName = String(asset.name || "StoveCockpit.apk");
+      return {
+        status: "ok",
+        requested_channel: reqChan,
+        resolved_channel: matchedChan,
+        release_tag: tagName,
+        release_name: String(data?.name || ""),
+        apk_version: apkVer,
+        server_version: "",
+        installed_version: FRONTEND_VERSION,
+        update_available: Boolean(apkVer && _compareSemver(apkVer, FRONTEND_VERSION) > 0),
+        asset_name: assetName,
+        size_bytes: Number(asset.size || 0),
+        updated_at: String(asset.updated_at || data?.published_at || ""),
+        download_url: String(asset.browser_download_url),
+        html_url: String(data?.html_url || `https://github.com/${GITHUB_APK_REPO}/releases`),
+        is_debug: assetName.toLowerCase().endsWith("-debug.apk"),
+        fallback_used: matchedChan !== reqChan,
+      };
+    }
+
+    if (lastNetworkErr) throw lastNetworkErr;
+    return {
+      status: "not_found",
+      requested_channel: reqChan,
+      resolved_channel: "",
+      apk_version: "",
+      installed_version: FRONTEND_VERSION,
+      update_available: false,
+      asset_name: "",
+      size_bytes: 0,
+      download_url: "",
+      html_url: `https://github.com/${GITHUB_APK_REPO}/releases`,
+      is_debug: false,
+      fallback_used: false,
+      message: "Aucun fichier .apk n'est encore disponible sur GitHub Releases.",
+    };
   }
 
   hasLocalCloudCredentials() {

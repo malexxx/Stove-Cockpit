@@ -536,4 +536,66 @@ describe("ProviderManager", () => {
       "/api/advisor/recalibrate-thermal",
     ]);
   });
+
+  it("vérifie la disponibilité d'un APK Android via le conteneur ou directement sur GitHub", async () => {
+    // 1. Mode container : interroge /api/system/mobile-app/android
+    const pmCont = new ProviderManager();
+    pmCont.mode = "container";
+    pmCont.prefs = { app_mode: "container" };
+    pmCont.container.configure("http://192.168.1.50:8080", "tok-123");
+    const reqSpy = vi.spyOn(pmCont.container, "request").mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        status: "ok",
+        requested_channel: "next",
+        resolved_channel: "next",
+        apk_version: "2.1.0",
+        server_version: "2.1.0",
+        asset_name: "StoveCockpit-next.apk",
+        size_bytes: 10485760,
+        download_url: "https://github.com/malexxx/Stove-Cockpit/releases/download/next-prerelease/StoveCockpit-next.apk",
+        html_url: "https://github.com/malexxx/Stove-Cockpit/releases/tag/next-prerelease",
+        is_debug: false,
+        fallback_used: false,
+      }),
+    });
+    const contRes = await pmCont.checkAndroidApk({ channel: "next" });
+    expect(reqSpy).toHaveBeenCalledWith("/api/system/mobile-app/android?channel=next", expect.any(Object));
+    expect(contRes.asset_name).toBe("StoveCockpit-next.apk");
+    expect(contRes.update_available).toBe(true);
+    reqSpy.mockRestore();
+
+    // 2. Mode standalone sans conteneur : interroge directement GitHub Releases API
+    const pmStand = new ProviderManager();
+    pmStand.mode = "standalone";
+    pmStand.prefs = { app_mode: "standalone" };
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        tag_name: "main-prerelease",
+        name: "Stove Cockpit v9.9.9 (main build)",
+        html_url: "https://github.com/malexxx/Stove-Cockpit/releases/tag/main-prerelease",
+        assets: [
+          {
+            name: "StoveCockpit-main-debug.apk",
+            size: 11000000,
+            browser_download_url: "https://github.com/malexxx/Stove-Cockpit/releases/download/main-prerelease/StoveCockpit-main-debug.apk",
+          },
+          {
+            name: "StoveCockpit-main.apk",
+            size: 9800000,
+            browser_download_url: "https://github.com/malexxx/Stove-Cockpit/releases/download/main-prerelease/StoveCockpit-main.apk",
+          },
+        ],
+      }),
+    });
+    const standRes = await pmStand.checkAndroidApk({ channel: "main" });
+    expect(standRes.status).toBe("ok");
+    expect(standRes.asset_name).toBe("StoveCockpit-main.apk");
+    expect(standRes.apk_version).toBe("9.9.9");
+    expect(standRes.update_available).toBe(true);
+    fetchSpy.mockRestore();
+  });
 });

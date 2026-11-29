@@ -927,6 +927,56 @@ function checkWatchtowerUpdate() {
   return checkInternalUpdate();
 }
 
+/** Vérifie la disponibilité du dernier APK Android (.apk) et propose son téléchargement OTA. */
+async function checkAndDownloadAndroidApk() {
+  if (!window.stoveProvider?.checkAndroidApk) return;
+  const chanEl = document.getElementById("cfg-update-channel");
+  const channel = chanEl ? chanEl.value : "";
+  try {
+    showToast("📲 Vérification de la dernière version APK Android...");
+    const info = await window.stoveProvider.checkAndroidApk({ channel });
+    if (!info || info.status === "not_found" || !info.download_url) {
+      const releasesUrl = info?.html_url || "https://github.com/malexxx/Stove-Cockpit/releases";
+      openActionModal({
+        title: "📲 APK Android Stove Cockpit",
+        message: `${info?.message || "Aucun fichier .apk n'est encore publié sur GitHub Releases."}\n\nSi une compilation CI vient d'être lancée, patientez quelques minutes puis réessayez ou consultez la page Releases GitHub.`,
+        confirmText: "Voir GitHub Releases",
+        onConfirm: () => {
+          window.open(releasesUrl, "_blank", "noopener,noreferrer");
+        },
+      });
+      return;
+    }
+
+    const sizeMb = info.size_bytes > 0 ? `${(info.size_bytes / (1024 * 1024)).toFixed(1)} Mo` : "Taille inconnue";
+    const buildType = info.is_debug ? "Build Debug CI" : "APK Release";
+    const servedByContainer = Boolean(window.stoveProvider?.isServedByContainer?.());
+    let statusLine;
+    if (servedByContainer) {
+      statusLine = `📦 APK disponible : v${info.apk_version || "?"} (serveur : v${info.server_version || "?"})`;
+    } else if (info.update_available) {
+      statusLine = `⬆️ Mise à jour disponible : v${info.apk_version} (installée : v${info.installed_version || "?"})`;
+    } else {
+      statusLine = `✅ Application à jour (v${info.installed_version || info.apk_version || "?"}) — téléchargement possible si besoin.`;
+    }
+    const fallbackNote = info.fallback_used
+      ? `\n(Aucun APK spécifique sur « ${info.requested_channel} », repli vers « ${info.resolved_channel} ».)`
+      : "";
+
+    openActionModal({
+      title: "📲 Vérifier / Télécharger l'APK Android",
+      message: `${statusLine}${fallbackNote}\n\nFichier : ${info.asset_name} (${sizeMb} • ${buildType})\nCanal / Tag : ${info.release_tag || info.resolved_channel}\n\nSur Android, ouvrez le fichier téléchargé et autorisez la mise à jour depuis votre navigateur — vos réglages seront conservés.`,
+      confirmText: info.update_available ? "⬇️ Télécharger la MAJ (.apk)" : "⬇️ Télécharger l'APK",
+      onConfirm: () => {
+        window.open(info.download_url, "_blank", "noopener,noreferrer");
+        showToast(`⬇️ Téléchargement de ${info.asset_name || "l'APK"} lancé !`);
+      },
+    });
+  } catch (err) {
+    showToast(`Erreur vérification APK Android : ${err?.message || "GitHub inaccessible."}`, true);
+  }
+}
+
 /**
  * Met à jour l'indicateur de persistance du stockage et la bannière d'alerte volume Docker.
  * @param {Object|null} info Charge utile de `/api/system/storage`.

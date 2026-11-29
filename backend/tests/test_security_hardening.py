@@ -225,7 +225,7 @@ class TestSecurityHardening(BugBountyTestCase):
 
         with open(os.path.join(BASE_DIR, "docker-compose.yml"), encoding="utf-8") as f:
             compose = f.read()
-        self.assertIn("8080:8080", compose)
+        self.assertIn("1221:8080", compose)
         self.assertIn("stove_data:/app/data", compose)
         self.assertNotIn("caddy", compose.lower())
 

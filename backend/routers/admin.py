@@ -31,6 +31,7 @@ from services.update_service import (
     UpdateConflictError,
     UpdateUpstreamError,
     apply_internal_update,
+    check_android_apk_release,
     check_for_updates,
     get_update_status,
     rollback_internal_update,
@@ -433,3 +434,20 @@ async def api_system_check_update():
     db_log("INFO", "UPDATE", res["message"], active_mode)
     add_container_log("INFO", "UPDATE", res["message"])
     return res
+
+
+@router.get(
+    "/system/mobile-app/android",
+    responses={
+        400: {"description": "Canal de mise à jour invalide"},
+        502: {"description": "GitHub API inaccessible ou en erreur"},
+    },
+)
+async def api_system_mobile_app_android(channel: str | None = None):
+    """Recherche la dernière version de l'APK Android disponible sur GitHub Releases."""
+    try:
+        return await check_android_apk_release(channel=channel)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except UpdateUpstreamError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc

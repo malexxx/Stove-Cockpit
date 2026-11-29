@@ -32,6 +32,7 @@ _MOCK_API_RESPONSES = {
     }''',
     "/api/silence/status": '{"active": false}',
     "/api/dashboard": '{"series": [], "latest": {"status_code": 5, "pellet_hopper_pct": 82.0}}',
+    "/api/system/mobile-app/android": '{"status": "ok", "requested_channel": "next", "resolved_channel": "next", "release_tag": "next-prerelease", "apk_version": "2.0.3", "server_version": "2.0.3", "asset_name": "StoveCockpit-next.apk", "size_bytes": 10485760, "download_url": "https://github.com/malexxx/Stove-Cockpit/releases/download/next-prerelease/StoveCockpit-next.apk", "html_url": "https://github.com/malexxx/Stove-Cockpit/releases/tag/next-prerelease", "is_debug": false, "fallback_used": false}',
 }
 
 
@@ -818,3 +819,17 @@ def test_ui_mode_buttons_uniform_icon_only_and_single_settings_accordion(browser
     assert res["afterReenterCount"] == 0
     assert page_errors == [], f"Erreurs JS: {page_errors}"
     context.close()
+
+
+def test_ui_android_apk_button_opens_modal(page: Page):
+    """Vérifie le bouton dédié Vérifier / Télécharger l'APK Android dans l'onglet Paramètres."""
+    page.goto(f"{APP_ORIGIN}/", wait_until="load")
+    page.wait_for_function("() => window.stoveProvider && window.stoveProvider.servedByContainer === true")
+    page.evaluate("() => switchTab('tab-installer')")
+
+    apk_btn = page.locator("#btn-settings-android-apk")
+    assert apk_btn.is_visible()
+    apk_btn.click()
+    page.wait_for_selector("#action-modal:not(.hidden)")
+    assert "StoveCockpit-next.apk" in page.locator("#action-modal-message").inner_text()
+    page.locator("#action-modal button[onclick='closeActionModal()']").first.click()

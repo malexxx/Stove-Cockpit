@@ -1350,3 +1350,115 @@ async def scheduled_update_check_job() -> None:
             await apply_internal_update(channel=prefs["channel"], trigger_restart=True)
         except Exception as exc:
             add_container_log("ERROR", "UPDATE", f"Échec mise à jour automatique : {exc}")
+
+
+def _apk_release_candidates(repo: str, chan: str) -> list[tuple[str, str]]:
+    mapping = {
+        "next": f"https://api.github.com/repos/{repo}/releases/tags/next-prerelease",
+        "main": f"https://api.github.com/repos/{repo}/releases/tags/main-prerelease",
+        "releases": f"https://api.github.com/repos/{repo}/releases/latest",
+    }
+    ordered = [chan] + [c for c in ("releases", "main", "next") if c != chan]
+    return [(c, mapping[c]) for c in ordered if c in mapping]
+
+
+def _select_apk_asset(release_data: dict[str, Any]) -> dict[str, Any] | None:
+    candidates: list[dict[str, Any]] = []
+    for asset in release_data.get("assets") or []:
+        if not isinstance(asset, dict):
+            continue
+        name = str(asset.get("name") or "").strip()
+        url = str(asset.get("browser_download_url") or "").strip()
+        if not name.lower().endswith(".apk") or not url:
+            continue
+        try:
+            _validate_github_url(url)
+        except ValueError:
+            continue
+        candidates.append(asset)
+    if not candidates:
+        return None
+    candidates.sort(key=lambda a: str(a.get("name") or "").lower().endswith("-debug.apk"))
+    return candidates[0]
+
+
+def _extract_release_apk_version(release_data: dict[str, Any]) -> str:
+    tag_name = str(release_data.get("tag_name") or "").strip()
+    if re.match(r"^v?\d+\.\d+", tag_name):
+        return tag_name.lstrip("v")
+    rel_name = str(release_data.get("name") or "")
+    match = re.search(r"\bv?(\d+\.\d+(?:\.\d+)*)\b", rel_name)
+    return match.group(1) if match else ""
+
+
+async def _resolve_apk_from_candidate(
+    repo: str,
+    matched_chan: str,
+    api_url: str,
+    requested_chan: str,
+) -> dict[str, Any] | None:
+    data = await _fetch_github_json(api_url, timeout=10.0)
+    if not isinstance(data, dict):
+        return None
+    asset = _select_apk_asset(data)
+    if not asset:
+        return None
+    apk_version = _extract_release_apk_version(data)
+    if not apk_version and matched_chan in ("main", "next"):
+        apk_version = await _fetch_remote_app_version(repo, matched_chan)
+    asset_name = str(asset.get("name") or "StoveCockpit.apk")
+    html_url = _validate_github_url(str(data.get("html_url") or f"https://github.com/{repo}/releases"))
+    return {
+        "status": "ok",
+        "requested_channel": requested_chan,
+        "resolved_channel": matched_chan,
+        "release_tag": str(data.get("tag_name") or ""),
+        "release_name": str(data.get("name") or ""),
+        "apk_version": apk_version,
+        "server_version": config.APP_VERSION,
+        "asset_name": asset_name,
+        "size_bytes": int(asset.get("size") or 0),
+        "updated_at": str(asset.get("updated_at") or data.get("published_at") or ""),
+        "download_url": _validate_github_url(str(asset["browser_download_url"])),
+        "html_url": html_url,
+        "is_debug": asset_name.lower().endswith("-debug.apk"),
+        "fallback_used": matched_chan != requested_chan,
+    }
+
+
+async def check_android_apk_release(channel: str | None = None) -> dict[str, Any]:
+    """Recherche le dernier APK Android disponible sur GitHub Releases pour le canal demandé."""
+    chan = _resolve_channel_arg(channel)
+    repo = get_update_repo()
+    last_upstream_err: UpdateUpstreamError | None = None
+
+    for matched_chan, api_url in _apk_release_candidates(repo, chan):
+        try:
+            resolved = await _resolve_apk_from_candidate(repo, matched_chan, api_url, chan)
+        except UpdateUpstreamError as exc:
+            if "introuvable" not in str(exc).lower():
+                last_upstream_err = exc
+            continue
+        if resolved is not None:
+            return resolved
+
+    if last_upstream_err is not None:
+        raise last_upstream_err
+
+    return {
+        "status": "not_found",
+        "requested_channel": chan,
+        "resolved_channel": "",
+        "release_tag": "",
+        "release_name": "",
+        "apk_version": "",
+        "server_version": config.APP_VERSION,
+        "asset_name": "",
+        "size_bytes": 0,
+        "updated_at": "",
+        "download_url": "",
+        "html_url": f"https://github.com/{repo}/releases",
+        "is_debug": False,
+        "fallback_used": False,
+        "message": "Aucun fichier .apk n'est encore disponible sur GitHub Releases.",
+    }
