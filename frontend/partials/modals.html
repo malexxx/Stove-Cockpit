@@ -404,16 +404,64 @@
             <div class="flex items-center gap-1.5">
               <h3 id="w-modal-title" class="text-sm font-bold text-white leading-tight">Météo Extérieure</h3>
             </div>
-            <button type="button" onclick="closeWeatherModal(); openConfigModal('cfg-city');"
+            <button type="button" onclick="toggleWeatherSettingsPanel()"
               class="text-[11px] text-sky-400 hover:text-sky-300 font-medium text-left flex items-center gap-1 transition cursor-pointer"
-              title="Cliquer pour modifier la localité">
+              title="Cliquer pour configurer la localité météo">
               <span id="w-modal-city">--</span>
               <span id="w-modal-coords" class="hidden"></span>
             </button>
           </div>
         </div>
-        <button type="button" onclick="closeWeatherModal()"
-          class="w-7 h-7 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white text-xs font-bold flex items-center justify-center cursor-pointer">✕</button>
+        <div class="flex items-center gap-1.5">
+          <button type="button" id="w-modal-settings-toggle" onclick="toggleWeatherSettingsPanel()"
+            class="px-2.5 py-1 rounded-lg bg-sky-950/80 hover:bg-sky-900 text-sky-300 border border-sky-700/60 text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer"
+            title="Paramétrer la station météo (ville, latitude, longitude, géolocalisation)">
+            <span>⚙️</span><span>Localité</span>
+          </button>
+          <button type="button" onclick="closeWeatherModal()"
+            class="w-7 h-7 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white text-xs font-bold flex items-center justify-center cursor-pointer">✕</button>
+        </div>
+      </div>
+
+      <!-- Panneau de paramétrage Station Météo intégré -->
+      <div id="weather-modal-settings-panel"
+        class="hidden rounded-xl p-3 space-y-2.5 border border-sky-800/60 bg-sky-950/25 my-2">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-sky-800/40 pb-2">
+          <span class="text-xs font-bold text-sky-300 flex items-center gap-1.5">
+            <span>📍</span><span>Station Météo &amp; Localisation</span>
+          </span>
+          <div class="flex items-center gap-1.5">
+            <button type="button" id="btn-geolocate-weather" onclick="locateWeatherFromBrowser()"
+              class="text-[10px] px-2 py-0.5 rounded bg-sky-700 hover:bg-sky-600 text-white border border-sky-500/70 font-semibold transition flex items-center gap-1 cursor-pointer shadow-sm"
+              title="Détecter automatiquement votre ville et coordonnées GPS via le navigateur">
+              <span>📍</span><span>Me localiser</span>
+            </button>
+            <span class="text-[10px] text-sky-300 bg-sky-900/50 border border-sky-700/60 px-2 py-0.5 rounded">Open-Meteo Arome</span>
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-2 text-xs">
+          <div class="col-span-3 sm:col-span-1">
+            <label for="cfg-city" class="text-sky-200/80 block mb-1 font-medium">Ville</label>
+            <input id="cfg-city" type="text" placeholder="Ex: Lyon, Annecy..."
+              class="w-full bg-gray-950 border border-sky-800/80 focus:border-sky-400 rounded-lg px-2.5 py-1.5 text-white outline-none" />
+          </div>
+          <div>
+            <label for="cfg-lat" class="text-sky-200/80 block mb-1 font-medium">Latitude</label>
+            <input id="cfg-lat" type="text" placeholder="Ex: 45.7640"
+              class="w-full bg-gray-950 border border-sky-800/80 focus:border-sky-400 rounded-lg px-2.5 py-1.5 text-white font-mono tabular-nums outline-none" />
+          </div>
+          <div>
+            <label for="cfg-lon" class="text-sky-200/80 block mb-1 font-medium">Longitude</label>
+            <input id="cfg-lon" type="text" placeholder="Ex: 4.8357"
+              class="w-full bg-gray-950 border border-sky-800/80 focus:border-sky-400 rounded-lg px-2.5 py-1.5 text-white font-mono tabular-nums outline-none" />
+          </div>
+        </div>
+        <div class="flex justify-end">
+          <button type="button" onclick="saveWeatherSettingsFromModal()"
+            class="px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-sky-600 to-cyan-600 hover:from-sky-500 hover:to-cyan-500 text-white text-xs font-bold shadow transition flex items-center gap-1.5 cursor-pointer">
+            <span>💾</span><span>Enregistrer la station</span>
+          </button>
+        </div>
       </div>
 
       <!-- Grille des relevés actuels -->

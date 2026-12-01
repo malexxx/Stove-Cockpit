@@ -547,3 +547,40 @@ class TestTelemetryRegressions(BugBountyTestCase):
                     sconn_restore.commit()
                 finally:
                     sconn_restore.close()
+
+    def test_agua_cloud_empty_read_timeout_logs_explicit_detail(self):
+        """Vérifie qu'un httpx.ReadTimeout(\"\") ne produit jamais un log AGUA_CLOUD vide après ':'."""
+        import httpx
+
+        agua_conn = get_db("agua_cloud")
+        agua_max = agua_conn.execute("SELECT COALESCE(MAX(id), 0) FROM telemetry").fetchone()[0]
+        agua_conn.close()
+
+        log_calls = []
+        with temporary_settings({
+            "comm_mode": "agua_cloud",
+            "agua_email": "user@example.com",
+            "agua_password": "secret",
+        }):
+            try:
+                with patch(
+                    "telemetry.collector.agua_client.read_buffer",
+                    new_callable=AsyncMock,
+                    side_effect=httpx.ReadTimeout(""),
+                ), patch(
+                    "telemetry.collector.db_log",
+                    side_effect=lambda level, cat, msg, mode="": log_calls.append((level, cat, msg)),
+                ):
+                    asyncio.run(telemetry.collect_telemetry_cycle(force_mode="agua_cloud"))
+            finally:
+                clean_conn = get_db("agua_cloud")
+                try:
+                    clean_conn.execute("DELETE FROM telemetry WHERE id > ?", (agua_max,))
+                    clean_conn.commit()
+                finally:
+                    clean_conn.close()
+
+        agua_msgs = [m for (_lvl, cat, m) in log_calls if cat == "AGUA_CLOUD"]
+        self.assertTrue(agua_msgs)
+        self.assertIn("ReadTimeout", agua_msgs[0])
+        self.assertFalse(agua_msgs[0].rstrip().endswith(":"))

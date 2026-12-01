@@ -598,4 +598,85 @@ describe("ProviderManager", () => {
     expect(standRes.update_available).toBe(true);
     fetchSpy.mockRestore();
   });
+
+  it("envoie le payload JSON dans testConnection et formate les erreurs 422 sans jamais afficher [object Object]", async () => {
+    const pm = new ProviderManager();
+    pm.mode = "container";
+    pm.prefs = { app_mode: "container" };
+    pm.container.configure("http://192.168.1.50:1221", "tok-123");
+
+    const reqSpy = vi.spyOn(pm.container, "request").mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ status: "ok", mode: "agua_cloud" }),
+    });
+    const resOk = await pm.testConnection({
+      comm_mode: "agua_cloud",
+      agua_brand: "nobis",
+      agua_email: "user@example.com",
+      agua_password: "secret",
+    });
+    expect(resOk.status).toBe("ok");
+    expect(reqSpy).toHaveBeenCalledWith(
+      "/api/test-connection",
+      expect.objectContaining({
+        method: "POST",
+        body: expect.objectContaining({
+          comm_mode: "agua_cloud",
+          agua_email: "user@example.com",
+        }),
+      }),
+    );
+
+    reqSpy.mockResolvedValueOnce({
+      ok: false,
+      status: 422,
+      json: async () => ({
+        detail: [{ type: "missing", loc: ["body", "agua_email"], msg: "Field required" }],
+      }),
+    });
+    let capturedMsg = "";
+    try {
+      await pm.testConnection({ comm_mode: "agua_cloud" });
+    } catch (e) {
+      capturedMsg = e.message;
+    }
+    expect(capturedMsg).toContain("Field required");
+    expect(capturedMsg).not.toContain("[object Object]");
+    reqSpy.mockRestore();
+  });
+
+  it("réutilise une connexion SSE active identique et ferme proprement sur closeSse", () => {
+    const origES = globalThis.EventSource;
+    const instances = [];
+    class MockEventSource {
+      constructor(url) {
+        this.url = url;
+        this.readyState = 1;
+        this.closed = false;
+        instances.push(this);
+      }
+      close() {
+        this.readyState = 2;
+        this.closed = true;
+      }
+    }
+    globalThis.EventSource = MockEventSource;
+    try {
+      const pm = new ProviderManager();
+      pm.mode = "container";
+      pm.container.configure("http://192.168.1.50:1221", "tok-sse");
+      const src1 = pm.container.openSse(() => {});
+      const src2 = pm.container.openSse(() => {});
+      expect(instances).toHaveLength(1);
+      expect(src2).toBe(src1);
+      expect(src1.closed).toBe(false);
+
+      pm.container.closeSse();
+      expect(src1.closed).toBe(true);
+      expect(pm.container.sseSource).toBeNull();
+    } finally {
+      globalThis.EventSource = origES;
+    }
+  });
 });

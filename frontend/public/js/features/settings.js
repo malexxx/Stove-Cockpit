@@ -46,15 +46,6 @@ function toggleSettingsAccordion(accId, forceOpen = false) {
   } else if (accId === "logs") {
     loadLogs(currentLogSeverity);
     loadAudit();
-  } else if (accId === "tuning") {
-    const trimPelletInp = document.getElementById("inst-trim-pellet");
-    if (trimPelletInp && document.activeElement !== trimPelletInp) {
-      trimPelletInp.value = getRegVal("trim_pellet_pct", 0);
-    }
-    const trimExhaustInp = document.getElementById("inst-trim-exhaust");
-    if (trimExhaustInp && document.activeElement !== trimExhaustInp) {
-      trimExhaustInp.value = getRegVal("trim_exhaust_pct", 0);
-    }
   } else if (accId === "conn") {
     updateConfigModalFields();
   } else if (accId === "cockpit_ui") {
@@ -271,36 +262,6 @@ function updateSettingsAccordionSummaries() {
   const sumDom = document.getElementById("acc-sum-domotic");
   if (sumDom) sumDom.textContent = `${mEn ? `✅ Matter Actif (${mPort})` : "❌ Matter OFF"} • ${hasWh ? "🔔 Webhook actif" : "🔕 Sans webhook"}`;
 
-  // 4. Gestion des Granulés (Mode + uniquement)
-  const bagsEl = document.getElementById("cfg-bags-stock");
-  const priceEl = document.getElementById("cfg-bag-price");
-  const hopperEl = document.getElementById("cfg-hopper-capacity");
-  const bags = (bagsEl && bagsEl.value !== "") ? bagsEl.value : (currentSettings.pellet_bags_stock ?? "0");
-  const price = (priceEl && priceEl.value !== "") ? priceEl.value : (currentSettings.pellet_bag_price_eur || "--");
-  const hopper = (hopperEl && hopperEl.value !== "") ? hopperEl.value : (currentSettings.hopper_capacity_kg || "--");
-  const sumPellets = document.getElementById("acc-sum-pellets");
-  if (sumPellets) sumPellets.textContent = `${bags} sacs (${price} €) • Trémie ${hopper} kg`;
-
-  // 4B. Station Météo Extérieure (tous modes)
-  const cityEl = document.getElementById("cfg-city");
-  const latEl = document.getElementById("cfg-lat");
-  const lonEl = document.getElementById("cfg-lon");
-  const city = ((cityEl && cityEl.value) || currentSettings.weather_city || "--").split("(")[0].trim();
-  const lat = (latEl && latEl.value) ? latEl.value.trim() : "";
-  const lon = (lonEl && lonEl.value) ? lonEl.value.trim() : "";
-  const sumWeather = document.getElementById("acc-sum-weather");
-  if (sumWeather) {
-    sumWeather.textContent = (lat && lon)
-      ? `${city} (${lat}, ${lon}) • Open-Meteo Arome`
-      : `${city} • Open-Meteo Arome`;
-  }
-
-  // 5. Tarages IA
-  const tPel = getRegVal("trim_pellet_pct", 0);
-  const tExh = getRegVal("trim_exhaust_pct", 0);
-  const sumTuning = document.getElementById("acc-sum-tuning");
-  if (sumTuning) sumTuning.textContent = `Vis ${tPel}% • Fumées ${tExh}%`;
-
   // 6. Système
   const rtcEl = document.getElementById("inst-clock-val");
   const appVer = typeof getUnifiedVersionLabel === "function" ? getUnifiedVersionLabel() : "v--";
@@ -366,17 +327,22 @@ function switchLogView(viewName) {
   }
 }
 
-// Gestion de la Configuration avec ouverture automatique du bon accordéon si un champ précis est ciblé
+// Gestion de la Configuration avec ouverture automatique du bon accordéon ou de la modale associée
 function openConfigModal(highlightFieldId = null) {
+  if (highlightFieldId && ["cfg-city", "cfg-lat", "cfg-lon"].includes(highlightFieldId)) {
+    if (typeof openWeatherModal === "function") openWeatherModal(highlightFieldId);
+    return;
+  }
+  if (highlightFieldId && ["cfg-bags-stock", "cfg-bag-price", "cfg-hopper-capacity"].includes(highlightFieldId)) {
+    if (typeof openPelletsModal === "function") openPelletsModal(highlightFieldId);
+    return;
+  }
+
   switchTab("tab-installer");
 
   if (highlightFieldId) {
     let targetAcc = "cockpit_ui";
-    if (["cfg-city", "cfg-lat", "cfg-lon"].includes(highlightFieldId)) {
-      targetAcc = "weather";
-    } else if (["cfg-bags-stock", "cfg-bag-price", "cfg-hopper-capacity"].includes(highlightFieldId)) {
-      targetAcc = "pellets";
-    } else if (["cfg-pass", "cfg-email", "cfg-mode", "cfg-gw", "cfg-interval", "cfg-agua-brand"].includes(highlightFieldId)) {
+    if (["cfg-pass", "cfg-email", "cfg-mode", "cfg-gw", "cfg-interval", "cfg-agua-brand"].includes(highlightFieldId)) {
       targetAcc = "conn";
     } else if (["cfg-app-mode", "cfg-plus-url", "cfg-plus-token"].includes(highlightFieldId)) {
       targetAcc = "plus";
@@ -432,17 +398,17 @@ async function saveSettings() {
   const brand = document.getElementById("cfg-agua-brand")?.value || "nobis";
   const preset = window.stoveProvider?.getBrandPreset?.(brand) || {};
   const isCustomBrand = brand === "custom";
-  const hopperCap = document.getElementById("cfg-hopper-capacity")?.value || "35";
+  const hopperCap = document.getElementById("cfg-hopper-capacity")?.value || (currentSettings?.hopper_capacity_kg || "35");
 
   const payload = {
     comm_mode: mode,
     poll_interval_s: document.getElementById("cfg-interval").value,
-    weather_city: document.getElementById("cfg-city").value,
-    weather_lat: document.getElementById("cfg-lat").value,
-    weather_lon: document.getElementById("cfg-lon").value,
+    weather_city: document.getElementById("cfg-city")?.value ?? (currentSettings?.weather_city || ""),
+    weather_lat: document.getElementById("cfg-lat")?.value ?? (currentSettings?.weather_lat || ""),
+    weather_lon: document.getElementById("cfg-lon")?.value ?? (currentSettings?.weather_lon || ""),
     hopper_capacity_kg: hopperCap,
-    pellet_bag_price_eur: document.getElementById("cfg-bag-price") ? document.getElementById("cfg-bag-price").value : "5.80",
-    pellet_bags_stock: document.getElementById("cfg-bags-stock") ? document.getElementById("cfg-bags-stock").value : "40",
+    pellet_bag_price_eur: document.getElementById("cfg-bag-price")?.value ?? (currentSettings?.pellet_bag_price_eur || "5.80"),
+    pellet_bags_stock: document.getElementById("cfg-bags-stock")?.value ?? (currentSettings?.pellet_bags_stock || "40"),
     webhook_url: document.getElementById("cfg-webhook") ? document.getElementById("cfg-webhook").value : "",
     matter_enabled: document.getElementById("cfg-matter-enabled") ? document.getElementById("cfg-matter-enabled").value : "1",
     matter_device_name: document.getElementById("cfg-matter-name") ? document.getElementById("cfg-matter-name").value : "Stove Cockpit",

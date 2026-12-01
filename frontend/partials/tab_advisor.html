@@ -278,4 +278,194 @@
       <div class="text-gray-400">Chargement de la supervision prédictive coaxiale...</div>
     </div>
   </div>
+
+  <!-- BLOC 6 : TARAGES IA & CALIBRATION COMBUSTION (OFFSETS 70 & 71) -->
+  <div id="advisor-tuning-card" class="card p-3 sm:p-5 space-y-4 border-t-2 border-t-[#e8b693]">
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-800 pb-3">
+      <div>
+        <h3 class="text-sm sm:text-base font-bold text-white flex flex-wrap items-center gap-2 cursor-help"
+          title="Algorithme d'analyse thermique et aéraulique par lot : évalue le pouvoir calorifique des granulés et le tirage du conduit après 180 min stabilisées et 3 cycles, et propose un tarage prédictif optimal (-5% à +5%).">
+          <span class="text-base">✨</span>
+          <span>Bloc 6 — Optimisation Intelligente des Tarages par IA &amp; Combustion</span>
+          <span
+            class="text-[10px] font-normal text-amber-400 bg-amber-950/60 border border-amber-800/80 px-2 py-0.5 rounded">Évaluation
+            par Lot (180 min / 3 cyc)</span>
+        </h3>
+        <p class="text-xs text-gray-400">Diagnostic continu de la combustion (Granulés / PCI) et de l'aéraulique
+          (Tirage / Dépression Pa) avec recommandation prédictive et ajustement manuel direct</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <a href="/calibration" target="_blank"
+          class="px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-white border border-orange-400 text-xs font-bold flex items-center gap-1.5 shadow transition cursor-pointer"
+          title="Ouvrir l'Assistant d'Étalonnage Couplé Nobis A10 (Protocole Sac 15 kg AL-03)">
+          <span>⚖️</span><span>Assistant Calibration A10</span>
+        </a>
+        <button type="button" onclick="promptResetPelletBatch()"
+          class="px-3 py-1.5 rounded-lg bg-[#6e3b1f] hover:bg-[#854726] text-[#f5d0b5] border border-[#a0522d] text-xs font-bold flex items-center gap-1.5 shadow transition cursor-pointer"
+          title="Réinitialiser l'algorithme d'évaluation (180 min) et remettre les tarages Mélange P/A à 0% lors d'un changement de marque de granulés">
+          <span>🔄</span><span>RAZ Nouveau Lot de Pellets</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <!-- VOLET 1 : QUALITÉ GRANULÉS & TARAGE VIS -->
+      <div class="bg-gray-950/70 border border-gray-800/90 rounded-xl p-4 space-y-3.5">
+        <div class="flex items-center justify-between border-b border-gray-800/60 pb-2">
+          <span class="text-xs font-bold text-[#e8b693] flex items-center gap-1.5">
+            <span>🌾</span><span>Qualité Granulés &amp; Vis d'Alimentation</span>
+            <button type="button" onclick="openHelpPopup('settings_trim_pa', event)"
+              class="w-4 h-4 rounded-full bg-amber-950/80 hover:bg-amber-800 text-amber-300 border border-amber-500/40 text-[9px] font-bold flex items-center justify-center transition cursor-pointer"
+              title="Comprendre les tarages Mélange P/A (-5% à +5%)" aria-label="Aide Tarages">?</button>
+          </span>
+          <span id="pellet-quality-badge"
+            class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-950/80 text-emerald-400 border border-emerald-700/50">
+            --
+          </span>
+        </div>
+
+        <!-- Analyse thermique & Tarage actuel -->
+        <div
+          class="grid grid-cols-3 gap-2 text-center bg-gray-900/60 p-2.5 rounded-lg border border-gray-800/60 text-xs tabular-nums">
+          <div>
+            <span class="text-[9px] text-gray-400 block uppercase font-semibold">Flamme / Cible</span>
+            <span class="font-bold text-gray-200 text-xs mt-0.5 block"><b id="pellet-flame-val">--</b>°C</span>
+          </div>
+          <div>
+            <span class="text-[9px] text-gray-400 block uppercase font-semibold"
+              title="Écart thermique moyenné sur 30 minutes à consigne de puissance constante (sans variation) pour filtrer les fluctuations thermiques">Écart (30m)</span>
+            <span id="pellet-delta-val" class="font-bold text-emerald-400 text-xs mt-0.5 block">--</span>
+          </div>
+          <div>
+            <span class="text-[9px] text-gray-400 block uppercase font-semibold">Tarage Actuel</span>
+            <span class="font-bold text-amber-300 text-xs mt-0.5 block"><b id="pellet-cur-trim">0</b>%</span>
+          </div>
+        </div>
+
+        <!-- Diagnostic IA & Explication -->
+        <div
+          class="text-[11px] text-gray-300 bg-gray-900/40 p-2.5 rounded-lg border border-gray-800/40 leading-relaxed min-h-[46px]"
+          id="pellet-ai-explanation">
+          Analyse de combustion en attente...
+        </div>
+
+        <!-- Action de proposition IA -->
+        <div id="pellet-ai-action-container">
+          <div
+            class="flex items-center justify-between bg-[#3b2014]/50 border border-[#6e3b1f]/60 rounded-lg p-2.5 text-xs">
+            <div class="flex items-center gap-2">
+              <span class="text-base">🤖</span>
+              <div>
+                <span class="text-[9px] text-gray-400 block">Recommandation IA (Offset 70)</span>
+                <span id="pellet-ai-trim-proposal" class="font-bold text-[#f5d0b5]">Aucun ajustement requis</span>
+              </div>
+            </div>
+            <button type="button" id="pellet-ai-apply-btn" onclick="applyAiPelletTrim()"
+              class="hidden px-3 py-1.5 rounded-lg bg-[#6e3b1f] hover:bg-[#854726] text-white text-xs font-semibold transition shadow cursor-pointer border border-[#a0522d]">
+              Appliquer IA
+            </button>
+          </div>
+        </div>
+
+        <!-- Ajustement manuel direct Tarage Granulés -->
+        <div class="pt-2 border-t border-gray-800/60 space-y-2">
+          <div class="flex items-center justify-between">
+            <label for="inst-trim-pellet" class="text-xs font-semibold text-gray-300">
+              Ajustement Manuel Vis Pellet (-5% à +5%)
+            </label>
+            <span class="text-[10px] text-gray-500">Mélange G/A</span>
+          </div>
+          <div class="flex items-center gap-2.5">
+            <input id="inst-trim-pellet" type="number" min="-5" max="5" step="1"
+              class="inst-input bg-gray-900 border border-gray-700 focus:border-amber-500 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-bold text-white w-28 tabular-nums text-center outline-none" />
+            <button type="button" onclick="sendCommand('trim_pellet_pct', document.getElementById('inst-trim-pellet').value)"
+              class="inst-input flex-1 py-1.5 px-3 rounded-lg bg-[#6e3b1f] hover:bg-[#854726] border border-[#a0522d] text-white text-xs font-bold cursor-pointer transition shadow">
+              Appliquer le Tarage
+            </button>
+          </div>
+          <p class="text-[10px] text-gray-400 leading-normal">
+            Notice Nobis : Ajuste le débit de la vis sans fin selon le pouvoir calorifique de vos granulés.
+          </p>
+        </div>
+      </div>
+
+      <!-- VOLET 2 : TIRAGE CONDUIT & TARAGE EXTRACTEUR FUMÉES -->
+      <div class="bg-gray-950/70 border border-gray-800/90 rounded-xl p-4 space-y-3.5">
+        <div class="flex items-center justify-between border-b border-gray-800/60 pb-2">
+          <span class="text-xs font-bold text-sky-300 flex items-center gap-1.5 cursor-help"
+            title="Évaluation du tirage dynamique du conduit coaxial basée sur la dépression (Pascal) moyennée sur 30 minutes à consigne de puissance constante pour filtrer les rafales de vent.">
+            <span>💨</span><span>Tirage Conduit &amp; Extracteur Fumées</span>
+          </span>
+          <span id="exhaust-quality-badge"
+            class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-950/80 text-emerald-400 border border-emerald-700/50">
+            --
+          </span>
+        </div>
+
+        <!-- Analyse dépression & Tarage actuel -->
+        <div
+          class="grid grid-cols-3 gap-2 text-center bg-gray-900/60 p-2.5 rounded-lg border border-gray-800/60 text-xs tabular-nums">
+          <div>
+            <span class="text-[9px] text-gray-400 block uppercase font-semibold">Dépression / Cible</span>
+            <span class="font-bold text-gray-200 text-xs mt-0.5 block"><b id="exhaust-dep-val">--</b> Pa</span>
+          </div>
+          <div>
+            <span class="text-[9px] text-gray-400 block uppercase font-semibold"
+              title="Écart de dépression moyenné sur 30 minutes à consigne de puissance constante (sans variation) pour filtrer les bourrasques de vent">Écart (30m)</span>
+            <span id="exhaust-delta-val" class="font-bold text-emerald-400 text-xs mt-0.5 block">--</span>
+          </div>
+          <div>
+            <span class="text-[9px] text-gray-400 block uppercase font-semibold">Tarage Actuel</span>
+            <span class="font-bold text-amber-300 text-xs mt-0.5 block"><b id="exhaust-cur-trim">0</b>%</span>
+          </div>
+        </div>
+
+        <!-- Diagnostic IA & Explication -->
+        <div
+          class="text-[11px] text-gray-300 bg-gray-900/40 p-2.5 rounded-lg border border-gray-800/40 leading-relaxed min-h-[46px]"
+          id="exhaust-ai-explanation">
+          Analyse aéraulique en attente...
+        </div>
+
+        <!-- Action de proposition IA -->
+        <div id="exhaust-ai-action-container">
+          <div
+            class="flex items-center justify-between bg-sky-950/50 border border-sky-800/60 rounded-lg p-2.5 text-xs">
+            <div class="flex items-center gap-2">
+              <span class="text-base">💨</span>
+              <div>
+                <span class="text-[9px] text-gray-400 block">Recommandation IA (Offset 71)</span>
+                <span id="exhaust-ai-trim-proposal" class="font-bold text-sky-200">Aucun ajustement requis</span>
+              </div>
+            </div>
+            <button type="button" id="exhaust-ai-apply-btn" onclick="applyAiExhaustTrim()"
+              class="hidden px-3 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-600 text-white text-xs font-semibold transition shadow cursor-pointer border border-sky-500">
+              Appliquer IA
+            </button>
+          </div>
+        </div>
+
+        <!-- Ajustement manuel direct Tarage Fumées -->
+        <div class="pt-2 border-t border-gray-800/60 space-y-2">
+          <div class="flex items-center justify-between">
+            <label for="inst-trim-exhaust" class="text-xs font-semibold text-gray-300">
+              Ajustement Manuel Extracteur Fumées (-5% à +5%)
+            </label>
+            <span class="text-[10px] text-gray-500">RPM Fumées</span>
+          </div>
+          <div class="flex items-center gap-2.5">
+            <input id="inst-trim-exhaust" type="number" min="-5" max="5" step="1"
+              class="inst-input bg-gray-900 border border-gray-700 focus:border-sky-500 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-bold text-white w-28 tabular-nums text-center outline-none" />
+            <button type="button" onclick="sendCommand('trim_exhaust_pct', document.getElementById('inst-trim-exhaust').value)"
+              class="inst-input flex-1 py-1.5 px-3 rounded-lg bg-sky-700 hover:bg-sky-600 border border-sky-500 text-white text-xs font-bold cursor-pointer transition shadow">
+              Appliquer le Tarage
+            </button>
+          </div>
+          <p class="text-[10px] text-gray-400 leading-normal">
+            Notice Nobis : Corrige la vitesse de l'extracteur de fumées (RPM) selon le tirage du conduit coaxial.
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
 </section>

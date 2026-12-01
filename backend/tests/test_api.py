@@ -172,8 +172,9 @@ class TestAPIEndpoints(SimulationApiTestCase):
         # Dégagement sur le conteneur principal <main> et body
         self.assertIn("pb-28 md:pb-6", html)
 
-        # Dégagement sur chacun des onglets scrollables
-        for tab_id in ["tab-pellets", "tab-chrono", "tab-dashboard", "tab-installer"]:
+        # Dégagement sur chacun des onglets scrollables (Pellets est désormais une modale header)
+        self.assertIn('id="pellets-modal"', html)
+        for tab_id in ["tab-chrono", "tab-dashboard", "tab-installer"]:
             self.assertIn(f'id="{tab_id}"', html)
             self.assertIn(f'id="{tab_id}" class="hidden space-y-', html)
             self.assertIn("pb-8 md:pb-0", html)
@@ -188,7 +189,6 @@ class TestAPIEndpoints(SimulationApiTestCase):
         self.assertIn("@media (max-width: 767px)", css)
         self.assertIn("padding-bottom: calc(", css)
         self.assertIn("env(safe-area-inset-bottom", css)
-        self.assertIn("#tab-pellets", css)
         self.assertIn("#tab-chrono", css)
         self.assertIn("#tab-dashboard", css)
         self.assertIn("#tab-installer", css)
@@ -208,11 +208,19 @@ class TestAPIEndpoints(SimulationApiTestCase):
         self.assertNotIn(".hidden { display: none !important", css)
 
     def test_calibration_wizard_endpoint(self):
-        """Vérifie que la route /calibration sert la page HTML de l'assistant de calibration."""
+        """Vérifie que la route /calibration sert la page HTML et ses assets CSS/JS montés sans 404."""
         resp = self.client.get("/calibration")
         self.assertEqual(resp.status_code, 200)
         self.assertIn("Assistant d'Étalonnage Couplé", resp.text)
         self.assertIn("Nobis A10", resp.text)
+        self.assertIn('/css/tailwind.generated.css', resp.text)
+        self.assertIn('/css/calibration_wizard.css', resp.text)
+        self.assertIn('/js/calibration_wizard_ui.js', resp.text)
+        self.assertNotIn('/static/css/calibration_wizard.css', resp.text)
+        self.assertNotIn('/static/js/calibration_wizard_ui.js', resp.text)
+        for asset_path in ("/css/tailwind.generated.css", "/css/calibration_wizard.css", "/js/calibration_wizard_ui.js"):
+            r_asset = self.client.get(asset_path)
+            self.assertEqual(r_asset.status_code, 200, f"Asset manquant sur {asset_path}")
         self.assertIn("Protocole", resp.text)
 
     def test_calibration_api_endpoints_background_flow(self):
@@ -434,3 +442,19 @@ class TestAPIEndpoints(SimulationApiTestCase):
         resp = self.client.post("/api/settings", json={"setup_completed": "1"})
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json()["settings"]["setup_completed"], "1")
+
+    def test_service_worker_sw_js_served_and_busted(self):
+        """Vérifie que GET /sw.js renvoie 200 application/javascript et patche CACHE_NAME avec NOBIS_ASSET_BUST."""
+        import os
+        from unittest.mock import patch
+
+        resp = self.client.get("/sw.js")
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.headers.get("content-type", "").startswith("application/javascript"))
+        self.assertEqual(resp.headers.get("service-worker-allowed"), "/")
+        self.assertIn('CACHE_NAME = "stove-cockpit-v2"', resp.text)
+
+        with patch.dict(os.environ, {"NOBIS_ASSET_BUST": "v2.0.5"}):
+            resp_bust = self.client.get("/sw.js")
+        self.assertEqual(resp_bust.status_code, 200)
+        self.assertIn('CACHE_NAME = "stove-cockpit-v2-v2.0.5"', resp_bust.text)

@@ -262,11 +262,29 @@ async function wizardPostJson(url, bodyObj = null) {
       }
     }
 
+    function _updateCalibrationModeCardBorders() {
+      document.querySelectorAll('input[name="calib_mode"]').forEach((radio) => {
+        const card = radio.closest("label");
+        if (!card) return;
+        if (radio.checked) {
+          card.classList.add("border-orange-500/80", "bg-orange-950/20");
+          card.classList.remove("border-gray-800");
+        } else {
+          card.classList.remove("border-orange-500/80", "bg-orange-950/20");
+          card.classList.add("border-gray-800");
+        }
+      });
+    }
+
     // Polling régulier pour rafraîchir les métriques d'arrière-plan (mis en pause onglet masqué)
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden) fetchCalibrationStatus();
     });
     document.addEventListener("DOMContentLoaded", () => {
+      document.querySelectorAll('input[name="calib_mode"]').forEach((radio) => {
+        radio.addEventListener("change", _updateCalibrationModeCardBorders);
+      });
+      _updateCalibrationModeCardBorders();
       fetchCalibrationStatus();
       pollTimer = setInterval(fetchCalibrationStatus, 3000);
     });

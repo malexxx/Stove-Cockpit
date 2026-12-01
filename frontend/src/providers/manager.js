@@ -14,6 +14,31 @@ import { SYNCABLE_CLOUD_KEYS, decryptCredEnvelope, encryptCredEnvelope } from ".
 
 const GITHUB_APK_REPO = "malexxx/Stove-Cockpit";
 
+function _formatApiError(errBody, status) {
+  if (typeof errBody === "string" && errBody.trim()) return errBody.trim();
+  const raw = errBody?.detail ?? errBody?.message ?? errBody?.error;
+  if (Array.isArray(raw) && raw.length > 0) {
+    const parts = raw
+      .map((item) => {
+        if (typeof item === "string") return item;
+        if (item && typeof item === "object") {
+          const msg = String(item.msg || item.message || "").trim();
+          const loc = Array.isArray(item.loc) ? item.loc.slice(1).join(".") : "";
+          if (msg) return loc ? `${loc}: ${msg}` : msg;
+          return JSON.stringify(item);
+        }
+        return String(item || "");
+      })
+      .filter(Boolean);
+    if (parts.length > 0) return parts.join(" ; ");
+  }
+  if (typeof raw === "string" && raw.trim()) return raw.trim();
+  if (raw && typeof raw === "object") {
+    return String(raw.msg || raw.message || JSON.stringify(raw));
+  }
+  return `HTTP ${status}`;
+}
+
 function _compareSemver(v1, v2) {
   const parse = (s) => {
     const m = String(s || "").trim().match(/^v?(\d+(?:\.\d+)*)/);
@@ -476,7 +501,7 @@ export class ProviderManager {
       const r = await this.container.request(ep, { method: "POST", headers: extraHeaders, body });
       if (!r.ok) {
         const err = await r.json().catch(() => ({}));
-        throw new Error(err.detail || `HTTP ${r.status}`);
+        throw new Error(_formatApiError(err, r.status));
       }
       return await r.json();
     }
@@ -568,7 +593,7 @@ export class ProviderManager {
       });
       if (!r.ok) {
         const err = await r.json().catch(() => ({}));
-        throw new Error(err.detail || `HTTP ${r.status}`);
+        throw new Error(_formatApiError(err, r.status));
       }
       return await r.json();
     }
@@ -674,7 +699,10 @@ export class ProviderManager {
   }
 
   startLiveUpdates(onState) {
-    this.stopLiveUpdates();
+    if (this.pollTimer) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = null;
+    }
     this.onStateCallback = onState;
     if (this.mode === "container") {
       this.container.openSse(
@@ -694,6 +722,8 @@ export class ProviderManager {
           // fallback timer below covers temporary SSE loss
         },
       );
+    } else {
+      this.container.closeSse();
     }
     const intervalMs = Math.max(15000, Number(this.prefs.poll_interval_s || 60) * 1000);
     this.pollTimer = setInterval(() => {
@@ -720,7 +750,7 @@ export class ProviderManager {
     const r = await this.container.request(path, opts);
     if (!r.ok) {
       const err = await r.json().catch(() => ({}));
-      const e = new Error(err.detail || `HTTP ${r.status}`);
+      const e = new Error(_formatApiError(err, r.status));
       e.status = r.status;
       throw e;
     }
@@ -1209,7 +1239,7 @@ export class ProviderManager {
     });
     if (!r.ok) {
       const errBody = await r.json().catch(() => ({}));
-      const err = new Error(errBody.detail || `HTTP ${r.status}`);
+      const err = new Error(_formatApiError(errBody, r.status));
       err.status = r.status;
       throw err;
     }
@@ -1232,7 +1262,7 @@ export class ProviderManager {
     });
     if (!r.ok) {
       const errBody = await r.json().catch(() => ({}));
-      const err = new Error(errBody.detail || `HTTP ${r.status}`);
+      const err = new Error(_formatApiError(errBody, r.status));
       err.status = r.status;
       throw err;
     }
@@ -1278,17 +1308,29 @@ export class ProviderManager {
     return patchToApply;
   }
 
-  async testConnection(extraHeaders = {}) {
+  async testConnection(payloadOrHeaders = null, extraHeaders = {}) {
     if (this.mode !== "container" && this.mode !== "demo") {
       await this._ensureContainerPreferredIfAvailable({ force: true });
     }
+    const isPayload = Boolean(
+      payloadOrHeaders
+      && typeof payloadOrHeaders === "object"
+      && (
+        "comm_mode" in payloadOrHeaders
+        || "agua_email" in payloadOrHeaders
+        || "local_gateway_url" in payloadOrHeaders
+        || "agua_brand" in payloadOrHeaders
+      )
+    );
+    const body = isPayload ? payloadOrHeaders : {};
+    const headers = isPayload ? (extraHeaders || {}) : (payloadOrHeaders || {});
     if (this.mode === "container") {
-      return this._containerJson("/api/test-connection", { method: "POST", headers: extraHeaders });
+      return this._containerJson("/api/test-connection", { method: "POST", headers, body });
     }
     if (this.mode === "demo") {
       return { status: "ok", mode: "demo", message: "Mode Démo actif" };
     }
-    return await this.testCloudDirect(this.prefs);
+    return await this.testCloudDirect(isPayload ? payloadOrHeaders : this.prefs);
   }
 
   async testWebhook(extraHeaders = {}) {
@@ -1301,7 +1343,7 @@ export class ProviderManager {
     const r = await this.container.request("/api/system/backup", { method: "GET", headers: extraHeaders, timeoutMs: 60000 });
     if (!r.ok) {
       const err = await r.json().catch(() => ({}));
-      throw new Error(err.detail || `HTTP ${r.status}`);
+      throw new Error(_formatApiError(err, r.status));
     }
     return r;
   }

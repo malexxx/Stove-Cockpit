@@ -36,6 +36,17 @@ from telemetry.simulator import simulate_telemetry_step
 logger = logging.getLogger("nobis.telemetry")
 
 
+def _format_exc_detail(exc: Exception) -> str:
+    """Retourne un libellé d'exception non vide (évite les logs sans détail sur TimeoutError/ReadTimeout)."""
+    msg = str(exc).strip()
+    exc_name = type(exc).__name__
+    if msg:
+        return f"{exc_name}: {msg}"
+    if isinstance(exc, TimeoutError) or "timeout" in exc_name.lower():
+        return f"{exc_name} (délai d'attente dépassé)"
+    return exc_name
+
+
 async def _dispatch_post_telemetry_effects(
     comm_mode: str,
     settings: dict[str, str],
@@ -167,7 +178,7 @@ async def collect_telemetry_cycle(force_mode: str | None = None) -> dict[str, An
             )
         except Exception as e:
             active_m = force_mode or get_active_mode()
-            db_log("ERROR", "TELEMETRY", f"Échec inattendu cycle télémétrie : {str(e)}", active_m)
+            db_log("ERROR", "TELEMETRY", f"Échec inattendu cycle télémétrie : {_format_exc_detail(e)}", active_m)
             raise
     finally:
         _stove_io_lock.release()
@@ -203,8 +214,8 @@ async def _read_and_store_telemetry_unlocked(
             try:
                 raw_buf = await agua_client.read_buffer(settings)
             except Exception as e:
-                cloud_error = str(e)
-                db_log("ERROR", "AGUA_CLOUD", f"Échec lecture buffer Agua IOT : {str(e)}", "agua_cloud")
+                cloud_error = _format_exc_detail(e)
+                db_log("ERROR", "AGUA_CLOUD", f"Échec lecture buffer Agua IOT : {cloud_error}", "agua_cloud")
         else:
             cloud_error = "Identifiants Cloud Nobis Agua IOT non renseignés"
     elif comm_mode == "local_gateway":
@@ -212,8 +223,8 @@ async def _read_and_store_telemetry_unlocked(
         try:
             raw_buf = await local_gateway_client.read_buffer(gw_url)
         except Exception as e:
-            cloud_error = str(e)
-            db_log("ERROR", "LOCAL_GATEWAY", f"Échec lecture passerelle UART : {str(e)}", "local_gateway")
+            cloud_error = _format_exc_detail(e)
+            db_log("ERROR", "LOCAL_GATEWAY", f"Échec lecture passerelle UART : {cloud_error}", "local_gateway")
 
     if raw_buf:
         from services.silence_service import reconcile_silence_with_hardware

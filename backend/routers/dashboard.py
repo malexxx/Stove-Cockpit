@@ -32,8 +32,8 @@ from telemetry import collect_telemetry_cycle, count_eeprom_writes_today, get_co
 logger = logging.getLogger("nobis.dashboard")
 router = APIRouter(tags=["Dashboard & SPA"])
 
-MAX_SSE_SUBSCRIBERS = 32
-MAX_SSE_PER_IP = 8
+MAX_SSE_SUBSCRIBERS = 48
+MAX_SSE_PER_IP = 24
 _sse_subscribers_by_ip: dict[str, set[asyncio.Queue]] = {}
 _is_shutting_down = False
 _LOCAL_ASSET_ATTR_RE = re.compile(
@@ -122,8 +122,13 @@ def _read_sw_with_bust(sw_file: str, safe_bust: str) -> str:
 @router.head("/sw.js", include_in_schema=False)
 async def serve_service_worker():
     """Sert le script du Service Worker PWA sw.js (avec invalidation de cache post-MAJ interne)."""
-    sw_file = os.path.join(STATIC_DIR, "sw.js")
-    if await asyncio.to_thread(os.path.exists, sw_file):
+    sw_file = ""
+    for base_dir in (FRONTEND_DIST_DIR, STATIC_DIR):
+        candidate = os.path.join(base_dir, "sw.js")
+        if await asyncio.to_thread(os.path.isfile, candidate):
+            sw_file = candidate
+            break
+    if sw_file:
         sw_headers = {
             "Service-Worker-Allowed": "/",
             "Cache-Control": "no-cache, no-store, must-revalidate",
@@ -223,14 +228,14 @@ async def _sse_event_stream(request: Request, queue: asyncio.Queue, client_ip: s
             if await request.is_disconnected():
                 break
             try:
-                msg = await asyncio.wait_for(queue.get(), timeout=2.0)
+                msg = await asyncio.wait_for(queue.get(), timeout=1.0)
                 if msg is None or _is_shutting_down:
                     break
                 idle_ticks = 0
                 yield f"data: {msg}\n\n"
             except TimeoutError:
                 idle_ticks += 1
-                if idle_ticks >= 12:
+                if idle_ticks >= 10:
                     idle_ticks = 0
                     yield ": keepalive\n\n"
     except (asyncio.CancelledError, GeneratorExit):

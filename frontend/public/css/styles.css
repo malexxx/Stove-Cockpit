@@ -396,7 +396,6 @@ input[type="range"]::-webkit-slider-thumb {
 /* ========================================================================== */
 /* Masquage strict des sections d'onglets inactives uniquement (sans impacter les classes utilitaires responsive comme hidden md:flex) */
 #tab-control.hidden,
-#tab-pellets.hidden,
 #tab-chrono.hidden,
 #tab-dashboard.hidden,
 #tab-advisor.hidden,
@@ -423,11 +422,6 @@ input[type="range"]::-webkit-slider-thumb {
 
   main {
     padding-bottom: calc(4.25rem + env(safe-area-inset-bottom, 0px)) !important;
-  }
-
-  #tab-pellets {
-    padding-bottom: 0 !important;
-    overflow-x: clip;
   }
 
   #tab-chrono,

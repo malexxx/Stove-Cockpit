@@ -9,7 +9,7 @@ from typing import Annotated
 from fastapi import APIRouter, Body, HTTPException
 from fastapi.responses import HTMLResponse
 
-from config import BASE_DIR
+from config import APP_VERSION, BASE_DIR
 from database import get_active_mode, get_latest_telemetry, get_registers_dict
 from schemas import CalibrationStep1Payload, CalibrationStep3Payload
 from telemetry import execute_register_write, execute_registers_batch_write
@@ -25,7 +25,12 @@ def _read_calibration_wizard_html() -> str:
     if not os.path.exists(calib_file):
         return ""
     with open(calib_file, encoding="utf-8") as f:
-        return f.read()
+        html = f.read()
+    bust = APP_VERSION or "dev"
+    html = html.replace('href="/css/tailwind.generated.css"', f'href="/css/tailwind.generated.css?v={bust}"')
+    html = html.replace('href="/css/calibration_wizard.css"', f'href="/css/calibration_wizard.css?v={bust}"')
+    html = html.replace('src="/js/calibration_wizard_ui.js"', f'src="/js/calibration_wizard_ui.js?v={bust}"')
+    return html
 
 
 @router.get("/calibration", response_class=HTMLResponse)

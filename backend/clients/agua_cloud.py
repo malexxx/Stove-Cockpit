@@ -424,6 +424,29 @@ class AguaCloudClient:
                     raise RuntimeError(f"Tâche Agua IOT #{id_request} en erreur ({last_status}): {err_msg}")
         raise TimeoutError(f"Délai d'attente dépassé pour la réponse Agua IOT #{id_request} (statut final: {last_status})")
 
+    async def _post_buffer_reading_with_retry(
+        self,
+        client: httpx.AsyncClient,
+        url: str,
+        brand_cfg: dict[str, str],
+        payload: dict[str, Any],
+    ) -> httpx.Response:
+        """Exécute POST /deviceGetBufferReading avec une seconde tentative en cas d'erreur réseau/timeout transitoire."""
+        for attempt in range(2):
+            try:
+                return await client.post(
+                    url,
+                    headers=self._headers_for_api(brand_cfg=brand_cfg),
+                    json=payload,
+                    timeout=15.0,
+                )
+            except (httpx.TimeoutException, httpx.TransportError):
+                if attempt == 0:
+                    await asyncio.sleep(1.0)
+                    continue
+                raise
+        raise RuntimeError("Échec inattendu lors de la lecture du buffer Agua IOT")
+
     async def read_buffer(self, settings: dict[str, str]) -> dict[int, float]:
         """Interroge le buffer brut des registres Micronova via POST /deviceGetBufferReading."""
         import clients as _clients_pkg
@@ -440,24 +463,20 @@ class AguaCloudClient:
             )
         id_dev, id_prod = self._resolve_device_ids(settings)
         payload = {"id_device": id_dev, "id_product": id_prod, "BufferId": 1}
+        url = f"{brand_cfg['api_url']}{self.API_PATH_DEVICE_BUFFER_READING}"
 
-        async with _clients_pkg.borrow_http_client(timeout=10.0) as client:
-            resp = await client.post(
-                f"{brand_cfg['api_url']}{self.API_PATH_DEVICE_BUFFER_READING}",
-                headers=self._headers_for_api(brand_cfg=brand_cfg),
-                json=payload,
-                timeout=10.0,
-            )
+        async with _clients_pkg.borrow_http_client(timeout=15.0) as client:
+            resp = await self._post_buffer_reading_with_retry(client, url, brand_cfg, payload)
             if resp.status_code == 401:
                 await self._refresh_or_relogin(client, settings, brand_cfg)
                 id_dev, id_prod = self._resolve_device_ids(settings)
                 payload["id_device"] = id_dev
                 payload["id_product"] = id_prod
                 resp = await client.post(
-                    f"{brand_cfg['api_url']}{self.API_PATH_DEVICE_BUFFER_READING}",
+                    url,
                     headers=self._headers_for_api(brand_cfg=brand_cfg),
                     json=payload,
-                    timeout=10.0,
+                    timeout=15.0,
                 )
             resp.raise_for_status()
             body = resp.json()

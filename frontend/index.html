@@ -37,6 +37,7 @@
   </div>
 
 <!-- @include partials/modals.html -->
+<!-- @include partials/tab_pellets.html -->
 <!-- @include partials/onboarding_modal.html -->
 
   <!-- HEADER PRINCIPAL ÉPURÉ -->
@@ -47,7 +48,7 @@
       <div class="flex items-center bg-gray-950/80 border border-gray-800 rounded-lg shadow-inner overflow-hidden text-xs">
         <button type="button" id="hdr-hopper-pill" data-requires="container" onclick="handleHeaderHopperClick()"
           class="flex items-center gap-1.5 px-2.5 py-1.5 hover:bg-gray-800/90 transition cursor-pointer select-none border-r border-gray-800"
-          title="Stock de granulés • Cliquer pour afficher le détail Pellets">
+          title="Stock de granulés • Cliquer pour ouvrir la gestion Pellets">
           <span class="text-sm">🪵</span>
           <span id="hdr-pellet-hopper" class="font-bold text-amber-400 animate-pulse text-xs sm:text-sm tabular-nums">?</span>
         </button>
@@ -154,10 +155,6 @@
       class="relative px-5 py-3 tab-active whitespace-nowrap flex items-center gap-2 transition-all duration-150 cursor-pointer">
       <span>🎮</span><span>Pilotage</span>
     </button>
-    <button onclick="switchTab('tab-pellets')" id="btn-tab-pellets" data-tab="tab-pellets" data-requires="container"
-      class="relative px-5 py-3 text-gray-400 hover:text-white whitespace-nowrap flex items-center gap-2 transition-all duration-150 cursor-pointer">
-      <span>🪵</span><span>Pellets</span>
-    </button>
     <button onclick="switchTab('tab-chrono')" id="btn-tab-chrono" data-tab="tab-chrono"
       class="relative px-5 py-3 text-gray-400 hover:text-white whitespace-nowrap flex items-center gap-2 transition-all duration-150 cursor-pointer">
       <span>🕒</span><span>Programmation</span>
@@ -190,11 +187,6 @@
       <span class="mob-tab-icon text-xl leading-none">🎮</span>
       <span class="mob-tab-label text-[10px] leading-tight mt-0.5 font-medium truncate">Pilotage</span>
     </button>
-    <button onclick="switchTab('tab-pellets')" id="mob-btn-tab-pellets" data-tab="tab-pellets" data-requires="container"
-      class="relative flex-1 flex flex-col items-center justify-center h-14 min-h-[56px] py-1 rounded-xl transition-all duration-150 cursor-pointer text-gray-400" title="Pellets">
-      <span class="mob-tab-icon text-xl leading-none">🪵</span>
-      <span class="mob-tab-label text-[10px] leading-tight mt-0.5 font-medium truncate">Pellets</span>
-    </button>
     <button onclick="switchTab('tab-chrono')" id="mob-btn-tab-chrono" data-tab="tab-chrono"
       class="relative flex-1 flex flex-col items-center justify-center h-14 min-h-[56px] py-1 rounded-xl transition-all duration-150 cursor-pointer text-gray-400" title="Programmation">
       <span class="mob-tab-icon text-xl leading-none">🕒</span>
@@ -226,7 +218,6 @@
   <main class="flex-1 px-1.5 pt-2 pb-28 md:pb-6 sm:p-6 max-w-[1650px] w-full mx-auto space-y-6">
 
 <!-- @include partials/tab_control.html -->
-<!-- @include partials/tab_pellets.html -->
 <!-- @include partials/tab_chrono.html -->
 <!-- @include partials/tab_dashboard.html -->
 <!-- @include partials/tab_advisor.html -->
@@ -278,7 +269,7 @@
           <span class="text-xs mr-2 text-gray-400">🔍</span>
           <input id="settings-acc-search" type="text"
             aria-label="Rechercher un réglage" title="Rechercher un réglage"
-            placeholder="Rechercher un réglage (ex: Marque, Mode +, Météo, SX, DX, Matter, Logs...)"
+            placeholder="Rechercher un réglage (ex: Marque, Mode +, SX, DX, Matter, Appairage, Logs...)"
             oninput="filterSettingsAccordions(this.value)"
             class="flex-1 bg-transparent text-xs sm:text-sm text-white placeholder-gray-500 outline-none" />
           <button id="settings-acc-search-clear" type="button"

@@ -15,6 +15,16 @@ function toggleAdvisorSettingsDrawer() {
 
 async function loadAdvisorTab() {
   if (!window.stoveProvider?.isContainerActive?.()) return;
+  const trimPelletInp = document.getElementById("inst-trim-pellet");
+  if (trimPelletInp && document.activeElement !== trimPelletInp && typeof getRegVal === "function") {
+    trimPelletInp.value = getRegVal("trim_pellet_pct", 0);
+  }
+  const trimExhaustInp = document.getElementById("inst-trim-exhaust");
+  if (trimExhaustInp && document.activeElement !== trimExhaustInp && typeof getRegVal === "function") {
+    trimExhaustInp.value = getRegVal("trim_exhaust_pct", 0);
+  }
+  if (typeof renderPelletQuality === "function") renderPelletQuality(latestData);
+  if (typeof renderExhaustQuality === "function") renderExhaustQuality(latestData);
   await Promise.allSettled([
     loadAdvisorCards(),
     loadAdvisorChronoAudit(),

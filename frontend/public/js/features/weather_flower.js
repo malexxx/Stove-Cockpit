@@ -80,11 +80,62 @@ function showDjuInfoModal(event) {
   });
 }
 
-function openWeatherModal() {
+function toggleWeatherSettingsPanel(forceOpen = null) {
+  const panel = document.getElementById("weather-modal-settings-panel");
+  if (!panel) return;
+  const shouldOpen = forceOpen === null ? panel.classList.contains("hidden") : Boolean(forceOpen);
+  panel.classList.toggle("hidden", !shouldOpen);
+  const toggleBtn = document.getElementById("w-modal-settings-toggle");
+  if (toggleBtn) {
+    toggleBtn.setAttribute("aria-expanded", shouldOpen ? "true" : "false");
+  }
+}
+
+async function saveWeatherSettingsFromModal() {
+  const cityEl = document.getElementById("cfg-city");
+  const latEl = document.getElementById("cfg-lat");
+  const lonEl = document.getElementById("cfg-lon");
+  const payload = {
+    weather_city: cityEl ? cityEl.value.trim() : "",
+    weather_lat: latEl ? latEl.value.trim() : "",
+    weather_lon: lonEl ? lonEl.value.trim() : "",
+  };
+  try {
+    const j = await window.stoveProvider.saveSettings(payload);
+    if (j?.settings && typeof currentSettings === "object") {
+      Object.assign(currentSettings, j.settings);
+    } else if (typeof currentSettings === "object") {
+      Object.assign(currentSettings, payload);
+    }
+    if (typeof isSettingsFormDirty !== "undefined") isSettingsFormDirty = false;
+    toggleWeatherSettingsPanel(false);
+    if (typeof loadDashboard === "function") await loadDashboard();
+    renderWeatherModalData();
+    showToast("🌦️ Station météo enregistrée !");
+  } catch (err) {
+    showToast("Erreur : " + (err?.message || "Échec de l'enregistrement météo"), true);
+  }
+}
+
+function openWeatherModal(openSettingsOrFieldId = false) {
   const modal = document.getElementById("weather-modal");
   if (!modal) return;
   renderWeatherModalData();
+  const shouldOpenSettings = Boolean(openSettingsOrFieldId);
+  toggleWeatherSettingsPanel(shouldOpenSettings);
   modal.classList.remove("hidden");
+
+  if (typeof openSettingsOrFieldId === "string") {
+    setTimeout(() => {
+      const el = document.getElementById(openSettingsOrFieldId);
+      if (el) {
+        el.focus();
+        if (el.select) el.select();
+        el.classList.add("ring-2", "ring-sky-400");
+        setTimeout(() => el.classList.remove("ring-2", "ring-sky-400"), 2500);
+      }
+    }, 80);
+  }
 
   const hasForecast = Array.isArray(latestData?.weather_details?.forecast_daily_means)
     && latestData.weather_details.forecast_daily_means.length > 0;

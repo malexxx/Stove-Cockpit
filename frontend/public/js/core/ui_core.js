@@ -102,6 +102,10 @@ function toggleMobileSeriesDrawer() {
 }
 
 function switchTab(tabId) {
+  if (tabId === "tab-pellets") {
+    if (typeof openPelletsModal === "function") openPelletsModal();
+    return;
+  }
   if (tabId === "tab-logs") {
     tabId = "tab-installer";
   }
@@ -123,7 +127,7 @@ function switchTab(tabId) {
   const mainEl = document.querySelector("main");
   if (mainEl) mainEl.scrollTop = 0;
 
-  ["tab-control", "tab-pellets", "tab-chrono", "tab-dashboard", "tab-advisor", "tab-plus-teaser", "tab-installer"].forEach(id => {
+  ["tab-control", "tab-chrono", "tab-dashboard", "tab-advisor", "tab-plus-teaser", "tab-installer"].forEach(id => {
     const el = document.getElementById(id);
     const isTarget = (id === tabId);
     if (el) {
@@ -173,9 +177,6 @@ function switchTab(tabId) {
   }
   if (tabId === "tab-advisor" && typeof loadAdvisorTab === "function") {
     loadAdvisorTab();
-  }
-  if (tabId === "tab-pellets" && typeof loadPelletForecastPanel === "function") {
-    loadPelletForecastPanel();
   }
   if (tabId === "tab-installer") {
     if (typeof _nobisTabDirty !== "undefined" && _nobisTabDirty["tab-installer"]) {

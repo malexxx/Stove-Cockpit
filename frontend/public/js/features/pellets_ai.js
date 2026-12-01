@@ -95,14 +95,71 @@ function resetHopperRefillPromptFlag() {
   _hopperConfirmPromptShown = false;
 }
 
-function handleHeaderHopperClick() {
-  const rawPct = latestData?.pellet_hopper_pct;
-  const parsed = (rawPct === null || rawPct === undefined || rawPct === "") ? NaN : Number(rawPct);
-  if (window.stoveProvider?.isContainerActive?.() && (!Number.isFinite(parsed) || parsed < 0)) {
-    openHopperRefillConfirmModal();
-    return;
+function openPelletsModal(focusFieldId = null) {
+  if (window.stoveProvider && !window.stoveProvider.isContainerActive?.()) return;
+  const modal = document.getElementById("pellets-modal");
+  if (!modal) return;
+  modal.classList.remove("hidden");
+  if (typeof loadPelletForecastPanel === "function") {
+    loadPelletForecastPanel();
   }
-  switchTab("tab-pellets");
+  const stockDetails = document.getElementById("pellet-stock-settings-details");
+  if (focusFieldId) {
+    if (stockDetails) stockDetails.open = true;
+    setTimeout(() => {
+      const el = document.getElementById(focusFieldId);
+      if (el) {
+        el.focus();
+        if (el.select) el.select();
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        el.classList.add("ring-2", "ring-amber-400");
+        setTimeout(() => el.classList.remove("ring-2", "ring-amber-400"), 2500);
+      }
+    }, 80);
+  }
+}
+
+function closePelletsModal() {
+  const modal = document.getElementById("pellets-modal");
+  if (modal) modal.classList.add("hidden");
+}
+
+function openPelletStockSettingsInModal() {
+  const stockDetails = document.getElementById("pellet-stock-settings-details");
+  if (stockDetails) stockDetails.open = true;
+  openPelletsModal("cfg-bags-stock");
+}
+
+async function savePelletStockSettingsFromModal() {
+  const bagsEl = document.getElementById("cfg-bags-stock");
+  const priceEl = document.getElementById("cfg-bag-price");
+  const hopEl = document.getElementById("cfg-hopper-capacity");
+  const hopperCap = hopEl?.value || "35";
+  const payload = {
+    pellet_bags_stock: bagsEl ? bagsEl.value : "0",
+    pellet_bag_price_eur: priceEl ? priceEl.value : "5.80",
+    hopper_capacity_kg: hopperCap,
+  };
+  try {
+    const j = await window.stoveProvider.saveSettings(payload);
+    if (j?.settings && typeof currentSettings === "object") {
+      Object.assign(currentSettings, j.settings);
+    } else if (typeof currentSettings === "object") {
+      Object.assign(currentSettings, payload);
+    }
+    const capNum = Number(hopperCap);
+    if (capNum >= 5 && capNum <= 500) HOPPER_CAPACITY_KG = capNum;
+    if (typeof isSettingsFormDirty !== "undefined") isSettingsFormDirty = false;
+    if (typeof loadDashboard === "function") await loadDashboard();
+    if (typeof loadPelletForecastPanel === "function") await loadPelletForecastPanel();
+    showToast("🪵 Stock et capacité trémie enregistrés !");
+  } catch (err) {
+    showToast("Erreur : " + (err?.message || "Échec de l'enregistrement granulés"), true);
+  }
+}
+
+function handleHeaderHopperClick() {
+  openPelletsModal();
 }
 
 function refillHopper(bagsAdded = "full") {

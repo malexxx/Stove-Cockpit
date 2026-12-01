@@ -124,25 +124,31 @@ def test_ui_page_title_and_main_structure(page: Page):
     assert external_urls == [], f"Requêtes externes détectées : {external_urls}"
     # Chart.js local chargé et styles Tailwind pré-compilés effectivement appliqués
     assert page.evaluate("() => typeof window.Chart === 'function'")
-    assert page.evaluate("() => getComputedStyle(document.querySelector('#tab-pellets')).display") == "none"
+    assert page.evaluate("() => getComputedStyle(document.querySelector('#pellets-modal')).display") == "none"
     assert page.evaluate("() => getComputedStyle(document.querySelector('header')).display") == "flex"
     assert page_errors == [], f"Erreurs JS au chargement modulaire : {page_errors}"
 
 
 def test_ui_tab_navigation(page: Page):
-    """Vérifie le basculement fonctionnel entre les différents onglets de l'application."""
-    page.goto(f"{APP_ORIGIN}/", wait_until="domcontentloaded")
+    """Vérifie le basculement fonctionnel entre les onglets et l'ouverture de la popup Pellets depuis le header."""
+    page.goto(f"{APP_ORIGIN}/", wait_until="load")
+    page.wait_for_function("() => window.stoveProvider && window.stoveProvider.servedByContainer === true")
 
     assert page.locator("#tab-control").count() > 0
-    assert page.locator("#tab-pellets").count() > 0
+    assert page.locator("#tab-pellets").count() == 0
+    assert page.locator("button[data-tab='tab-pellets']").count() == 0
+    assert page.locator("#pellets-modal").count() > 0
     assert page.locator("#tab-chrono").count() > 0
     assert page.locator("#tab-dashboard").count() > 0
+    assert page.locator("#tab-advisor").count() > 0
     assert page.locator("#tab-installer").count() > 0
 
-    pellet_btn = page.locator("button[data-tab='tab-pellets']").first
-    if pellet_btn.is_visible():
-        pellet_btn.click()
-        assert page.locator("#tab-pellets").is_visible()
+    hopper_btn = page.locator("#hdr-hopper-pill")
+    assert hopper_btn.is_visible()
+    hopper_btn.click()
+    assert page.locator("#pellets-modal").is_visible()
+    page.locator("#pellets-modal button[aria-label='Fermer Pellets']").click()
+    assert not page.locator("#pellets-modal").is_visible()
 
 
 def test_ui_modals_presence(page: Page):
@@ -264,7 +270,7 @@ def test_ui_supervision_chart_dates_dd_mm(page: Page):
 
 
 def test_ui_pellets_tab_no_scrollbars_on_smartphone(browser_instance):
-    """Vérifie l'absence totale d'ascenseur horizontal/vertical dans l'onglet Pellets sur smartphone."""
+    """Vérifie l'absence d'ascenseur horizontal dans la popup Pellets et ses accordéons Stock/Prévision sur smartphone."""
     for width, height in ((360, 640), (375, 667), (390, 844)):
         context = browser_instance.new_context(viewport={"width": width, "height": height})
         page = context.new_page()
@@ -285,27 +291,23 @@ def test_ui_pellets_tab_no_scrollbars_on_smartphone(browser_instance):
                     popup_pellet_open: 0,
                     popup_pellet_empty: 0
                 },
-                settings: { pellet_bags_stock: 42, pellet_bag_price_eur: 5.8 }
+                settings: { pellet_bags_stock: 42, pellet_bag_price_eur: 5.8, hopper_capacity_kg: 35 }
             }, false);
-            switchTab("tab-pellets");
+            openPelletsModal();
             const doc = document.documentElement;
-            const card = document.querySelector("#tab-pellets .card");
-            const bottomNav = document.querySelector("nav.fixed.bottom-0");
+            const dialog = document.querySelector("#pellets-modal > div");
             return {
                 scrollWidth: doc.scrollWidth,
                 clientWidth: doc.clientWidth,
-                scrollHeight: doc.scrollHeight,
-                clientHeight: doc.clientHeight,
-                cardBottom: card.getBoundingClientRect().bottom,
-                navTop: bottomNav.getBoundingClientRect().top
+                dialogRight: dialog.getBoundingClientRect().right,
+                viewportWidth: window.innerWidth,
             };
         }""")
 
         assert metrics["scrollWidth"] <= metrics["clientWidth"], f"Ascenseur horizontal sur {width}x{height}: {metrics}"
-        assert metrics["scrollHeight"] <= metrics["clientHeight"], f"Ascenseur vertical sur {width}x{height}: {metrics}"
-        assert metrics["cardBottom"] <= metrics["navTop"], f"Chevauchement barre basse sur {width}x{height}: {metrics}"
+        assert metrics["dialogRight"] <= metrics["viewportWidth"] + 1, f"Dépassement modal sur {width}x{height}: {metrics}"
 
-        page.locator("#tab-pellets button[aria-label='Explication DJU']").click()
+        page.locator("#pellets-modal button[aria-label='Explication DJU']").click()
         assert page.locator("#action-modal").is_visible()
         page.locator("#action-modal button[onclick='closeActionModal()']").first.click()
 
@@ -313,6 +315,12 @@ def test_ui_pellets_tab_no_scrollbars_on_smartphone(browser_instance):
         if forecast_details.count() > 0:
             forecast_details.locator("summary").click()
             assert forecast_details.evaluate("el => el.open") is True
+
+        stock_details = page.locator("#pellet-stock-settings-details")
+        assert stock_details.count() > 0
+        stock_details.locator("summary").click()
+        assert stock_details.evaluate("el => el.open") is True
+        assert page.locator("#pellets-modal #cfg-bags-stock").is_visible()
         context.close()
 
 
@@ -672,7 +680,7 @@ def test_ui_ux_uniformity_and_mobile_plus_activation(browser_instance):
         window.stoveProvider.servedByContainer = false;
         window.stoveProvider.mode = "standalone";
         applyModeVisibility();
-        const standalonePelletsDisplay = getComputedStyle(document.getElementById("mob-btn-tab-pellets")).display;
+        const standaloneDashboardDisplay = getComputedStyle(document.getElementById("mob-btn-tab-dashboard")).display;
         const standalonePlusDisplay = getComputedStyle(document.getElementById("mob-btn-tab-plus-teaser")).display;
 
         document.getElementById("cfg-app-mode").value = "container";
@@ -680,7 +688,7 @@ def test_ui_ux_uniformity_and_mobile_plus_activation(browser_instance):
         document.getElementById("cfg-plus-token").value = "tok-test";
         await savePlusModeSettings();
         const plusActiveMode = window.stoveProvider.getMode();
-        const containerPelletsDisplay = getComputedStyle(document.getElementById("mob-btn-tab-pellets")).display;
+        const containerDashboardDisplay = getComputedStyle(document.getElementById("mob-btn-tab-dashboard")).display;
         const containerPlusDisplay = getComputedStyle(document.getElementById("mob-btn-tab-plus-teaser")).display;
         const containerHopperDisplay = getComputedStyle(document.getElementById("hdr-hopper-pill")).display;
 
@@ -694,10 +702,10 @@ def test_ui_ux_uniformity_and_mobile_plus_activation(browser_instance):
             slashAutoBoth,
             triCardDisplayAlt,
             zoneOrder,
-            standalonePelletsDisplay,
+            standaloneDashboardDisplay,
             standalonePlusDisplay,
             plusActiveMode,
-            containerPelletsDisplay,
+            containerDashboardDisplay,
             containerPlusDisplay,
             containerHopperDisplay,
         };
@@ -712,10 +720,10 @@ def test_ui_ux_uniformity_and_mobile_plus_activation(browser_instance):
     assert res["slashAutoBoth"] == 0
     assert res["triCardDisplayAlt"] == "none"
     assert res["zoneOrder"] == ["cockpitSelectZone('SX')", "cockpitSelectZone('AMB')", "cockpitSelectZone('DX')"]
-    assert res["standalonePelletsDisplay"] == "none"
+    assert res["standaloneDashboardDisplay"] == "none"
     assert res["standalonePlusDisplay"] == "flex"
     assert res["plusActiveMode"] == "container"
-    assert res["containerPelletsDisplay"] == "flex"
+    assert res["containerDashboardDisplay"] == "flex"
     assert res["containerPlusDisplay"] == "none"
     assert res["containerHopperDisplay"] == "flex"
     assert page_errors == [], f"Erreurs JS: {page_errors}"
@@ -791,7 +799,7 @@ def test_ui_mode_buttons_uniform_icon_only_and_single_settings_accordion(browser
         toggleSettingsAccordion("cockpit_ui");
         const afterFirstOpen = accBodies().filter(el => getComputedStyle(el).display !== "none").map(el => el.id);
 
-        toggleSettingsAccordion("weather");
+        toggleSettingsAccordion("conn");
         const afterSecondOpen = accBodies().filter(el => getComputedStyle(el).display !== "none").map(el => el.id);
 
         // Re-entrer dans Paramètres referme les bulles
@@ -815,7 +823,7 @@ def test_ui_mode_buttons_uniform_icon_only_and_single_settings_accordion(browser
 
     assert res["initialOpenCount"] == 0
     assert res["afterFirstOpen"] == ["acc-body-cockpit_ui"]
-    assert res["afterSecondOpen"] == ["acc-body-weather"]
+    assert res["afterSecondOpen"] == ["acc-body-conn"]
     assert res["afterReenterCount"] == 0
     assert page_errors == [], f"Erreurs JS: {page_errors}"
     context.close()
@@ -833,3 +841,136 @@ def test_ui_android_apk_button_opens_modal(page: Page):
     page.wait_for_selector("#action-modal:not(.hidden)")
     assert "StoveCockpit-next.apk" in page.locator("#action-modal-message").inner_text()
     page.locator("#action-modal button[onclick='closeActionModal()']").first.click()
+
+
+def test_ui_onboarding_test_connection_never_shows_object_object(browser_instance):
+    """Vérifie que Tester la liaison dans l'assistant transmet le payload JSON et n'affiche jamais [object Object]."""
+    context = browser_instance.new_context(viewport={"width": 1280, "height": 800})
+    page = context.new_page()
+    assembled_html = render_spa_html()
+    captured_bodies = []
+
+    def handle_route(route):
+        url = route.request.url
+        if url == f"{APP_ORIGIN}/health":
+            route.fulfill(status=200, content_type="application/json", body='{"status":"healthy","version":"2.0.4","backend_version":"2.0.4","docker_version":"v2.0.4"}')
+        elif url == f"{APP_ORIGIN}/api/test-connection":
+            captured_bodies.append(route.request.post_data_json)
+            if len(captured_bodies) == 1:
+                route.fulfill(status=200, content_type="application/json", body='{"status":"ok","mode":"agua_cloud"}')
+            else:
+                route.fulfill(status=422, content_type="application/json", body='{"detail":[{"loc":["body"],"msg":"Erreur validation test"}]}')
+        elif url.startswith(f"{APP_ORIGIN}/api/"):
+            _fulfill_api_route(route, url)
+        elif url.startswith(_STATIC_PREFIXES):
+            _fulfill_static_route(route, url)
+        elif url in (APP_ORIGIN, f"{APP_ORIGIN}/"):
+            route.fulfill(status=200, content_type="text/html; charset=utf-8", body=assembled_html)
+        else:
+            route.abort()
+
+    page.route("**/*", handle_route)
+    page.goto(f"{APP_ORIGIN}/", wait_until="load")
+    page.wait_for_function("() => window.stoveProvider && window.stoveProvider.servedByContainer === true")
+
+    page.evaluate("""() => {
+        openOnboardingModal(false);
+        selectOnboardingMode('container-init');
+        document.getElementById('onb-srv-email').value = 'martin@example.com';
+        document.getElementById('onb-srv-password').value = 'secret123';
+    }""")
+    page.evaluate("() => testOnboardingContainerInit()")
+    page.wait_for_function("() => document.getElementById('onb-srv-status').textContent.includes('Liaison opérationnelle')")
+    assert captured_bodies[0]["agua_email"] == "martin@example.com"
+
+    page.evaluate("() => testOnboardingContainerInit()")
+    page.wait_for_function("() => document.getElementById('onb-srv-status').textContent.includes('Erreur validation test')")
+    assert "[object Object]" not in page.locator("#onb-srv-status").inner_text()
+    context.close()
+
+
+def test_ui_relocated_sections_and_calibration_page(browser_instance):
+    """Vérifie Météo/Pellets en popup header, Tarage IA dans Copilote, Appairage sous Liaison poêle et CSS/boutons /calibration."""
+    from routers.calibration import _read_calibration_wizard_html
+
+    context = browser_instance.new_context(viewport={"width": 1280, "height": 800})
+    page = context.new_page()
+    _attach_app_routes(page)
+    page.goto(f"{APP_ORIGIN}/", wait_until="load")
+    page.wait_for_function("() => window.stoveProvider && window.stoveProvider.servedByContainer === true")
+
+    layout = page.evaluate("""() => {
+        const accOrder = Array.from(document.querySelectorAll("#tab-installer .settings-acc-item"))
+            .map(el => el.getAttribute("data-acc-id"));
+        return {
+            accOrder,
+            weatherInModal: Boolean(document.querySelector("#weather-modal #cfg-city") && document.querySelector("#weather-modal #btn-geolocate-weather")),
+            weatherInSettings: Boolean(document.querySelector("#tab-installer [data-acc-id='weather']")),
+            pelletsInModal: Boolean(document.querySelector("#pellets-modal #cfg-bags-stock") && document.querySelector("#pellets-modal #cfg-hopper-capacity")),
+            pelletsInSettings: Boolean(document.querySelector("#tab-installer [data-acc-id='pellets']")),
+            tuningInAdvisor: Boolean(document.querySelector("#tab-advisor #pellet-quality-badge") && document.querySelector("#tab-advisor #inst-trim-pellet") && document.querySelector("#tab-advisor #inst-trim-exhaust")),
+            tuningInSettings: Boolean(document.querySelector("#tab-installer [data-acc-id='tuning']")),
+        };
+    }""")
+
+    assert layout["weatherInModal"] is True
+    assert layout["weatherInSettings"] is False
+    assert layout["pelletsInModal"] is True
+    assert layout["pelletsInSettings"] is False
+    assert layout["tuningInAdvisor"] is True
+    assert layout["tuningInSettings"] is False
+    conn_idx = layout["accOrder"].index("conn")
+    pairing_idx = layout["accOrder"].index("pairing")
+    assert pairing_idx == conn_idx + 1
+
+    # Ouverture Météo depuis header -> toggle panneau localité visible
+    page.locator("header button[onclick='openWeatherModal()']").click()
+    assert page.locator("#weather-modal").is_visible()
+    page.locator("#w-modal-settings-toggle").click()
+    assert page.locator("#weather-modal #cfg-city").is_visible()
+    page.locator("#weather-modal button[onclick='closeWeatherModal()']").click()
+
+    # Vérification complète de /calibration (CSS chargé + boutons actifs sans 404 ni erreur JS)
+    calib_page = context.new_page()
+    calib_html = _read_calibration_wizard_html()
+    calib_errors = []
+    failed_assets = []
+    calib_page.on("pageerror", lambda err: calib_errors.append(str(err)))
+
+    def handle_calib_route(route):
+        url = route.request.url
+        if url == f"{APP_ORIGIN}/calibration":
+            route.fulfill(status=200, content_type="text/html; charset=utf-8", body=calib_html)
+        elif url == f"{APP_ORIGIN}/api/calibration/status":
+            route.fulfill(status=200, content_type="application/json", body='{"step": 1, "state": "IDLE"}')
+        elif url == f"{APP_ORIGIN}/api/calibration/step1-start":
+            route.fulfill(status=200, content_type="application/json", body='{"success": true}')
+        elif url.startswith(_STATIC_PREFIXES):
+            _fulfill_static_route(route, url)
+        else:
+            failed_assets.append(url)
+            route.abort()
+
+    calib_page.on("response", lambda resp: failed_assets.append(f"{resp.status}:{resp.url}") if resp.status >= 400 else None)
+    calib_page.route("**/*", handle_calib_route)
+    calib_page.goto(f"{APP_ORIGIN}/calibration", wait_until="load")
+
+    calib_check = calib_page.evaluate("""() => ({
+        bg: getComputedStyle(document.body).backgroundColor,
+        cardRadius: getComputedStyle(document.querySelector(".card")).borderRadius,
+        hasStep1Fn: typeof executeStep1 === "function",
+    })""")
+    assert calib_check["bg"] == "rgb(11, 15, 25)"
+    assert calib_check["cardRadius"] != "0px"
+    assert calib_check["hasStep1Fn"] is True
+
+    # Test clic bouton Pré-contrôle Étape 1 -> passe à Étape 2
+    calib_page.route(
+        f"{APP_ORIGIN}/api/calibration/status",
+        lambda route: route.fulfill(status=200, content_type="application/json", body='{"step": 2, "state": "WAITING_INITIAL_AL03"}'),
+    )
+    calib_page.locator("#btn-step1").click()
+    calib_page.wait_for_function("() => !document.getElementById('step-view-2').classList.contains('hidden')")
+    assert calib_errors == []
+    assert failed_assets == []
+    context.close()

@@ -292,3 +292,82 @@ def test_lot3_advisor_recalibrate_zones_and_open_window_card():
             assert r_cards.status_code == 200
             ids = [c["card_id"] for c in r_cards.json()["cards"]]
             assert "open_window_hint_active" in ids
+
+
+def test_1r1c_short_history_no_circular_reference_and_advisor_zones_200():
+    """< 14 jours de telemetry_15m ne doit pas créer de référence circulaire lors du json.dumps (1R1C)."""
+    import json
+    from analytics.thermal_inertia import calibrate_and_store_thermal_models, identify_salon_thermal_model
+
+    base_ep = 1_795_900_000
+    raw_rows = [
+        {
+            "bucket_utc": base_ep + step * 900,
+            "temp_ambient": 20.0 + (0.2 if step < 8 else -0.1),
+            "t_ext": 5.0,
+            "wind_kmh": 6.0,
+            "solar_wm2": 0.0,
+            "useful_power_w": 4500.0 if step < 8 else 0.0,
+            "status_code": 5 if step < 8 else 0,
+            "temp_fumes": 135.0 if step < 8 else 26.0,
+            "temp_probe_k": 480.0 if step < 8 else 30.0,
+        }
+        for step in range(24)
+    ]
+    buckets = normalize_15m_buckets(raw_rows)
+    model = identify_salon_thermal_model(buckets, has_secondary=False)
+    assert model["params"] is not model
+    serialized = json.dumps(model)
+    assert model["model_type"] in ("salon_prior", "salon_1R1C_integral")
+    assert '"model_type": "salon_prior"' in serialized
+
+    database.init_all_databases()
+    with temporary_settings({"comm_mode": "agua_cloud"}):
+        conn = database.get_db("agua_cloud")
+        try:
+            conn.execute("DELETE FROM thermal_model")
+            conn.execute("DELETE FROM telemetry_15m")
+            for r in raw_rows:
+                conn.execute(
+                    "INSERT INTO telemetry_15m "
+                    "(bucket_utc, t_amb_med, t_ext_mean, wind_mean, solar_mean, p_comb_mean, status_mode, t_fumes_med, t_probe_k_med) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        r["bucket_utc"],
+                        r["temp_ambient"],
+                        r["t_ext"],
+                        r["wind_kmh"],
+                        r["solar_wm2"],
+                        r["useful_power_w"],
+                        r["status_code"],
+                        r["temp_fumes"],
+                        r["temp_probe_k"],
+                    ),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+
+        try:
+            calibrated = calibrate_and_store_thermal_models(mode="agua_cloud")
+            assert calibrated["salon_model"]["model_type"] == "salon_prior"
+
+            conn = database.get_db("agua_cloud")
+            try:
+                conn.execute("DELETE FROM thermal_model")
+                conn.commit()
+            finally:
+                conn.close()
+
+            client = TestClient(app)
+            r_zones = client.get("/api/advisor/zones")
+            assert r_zones.status_code == 200
+            assert r_zones.json()["salon_model"]["model_type"] == "salon_prior"
+        finally:
+            conn = database.get_db("agua_cloud")
+            try:
+                conn.execute("DELETE FROM thermal_model")
+                conn.execute("DELETE FROM telemetry_15m")
+                conn.commit()
+            finally:
+                conn.close()

@@ -6,6 +6,7 @@ export default {
     "./partials/**/*.html",
     "./src/**/*.js",
     "./public/js/**/*.js",
+    "../backend/src/ui/wizard_calibration.html",
   ],
   theme: {
     extend: {

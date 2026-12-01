@@ -42,12 +42,12 @@ function applyModeVisibility() {
   }
 
   // Rediriger si l'onglet actif n'est pas autorisé dans le mode courant
-  const activeSections = ["tab-pellets", "tab-dashboard", "tab-advisor", "tab-plus-teaser"];
+  const activeSections = ["tab-dashboard", "tab-advisor", "tab-plus-teaser"];
   for (const id of activeSections) {
     const sec = document.getElementById(id);
     const isVisible = sec && !sec.classList.contains("hidden") && sec.style.display !== "none";
     if (!isVisible) continue;
-    if ((id === "tab-pellets" || id === "tab-dashboard" || id === "tab-advisor") && !isContainer) {
+    if ((id === "tab-dashboard" || id === "tab-advisor") && !isContainer) {
       if (typeof switchTab === "function") switchTab("tab-control");
       break;
     }
@@ -60,6 +60,7 @@ function applyModeVisibility() {
 
   // Minuteur Silence (temporisé + retour auto) géré exclusivement par le conteneur
   if (!isContainer) {
+    if (typeof closePelletsModal === "function") closePelletsModal();
     if (typeof silenceModeState !== "undefined") {
       silenceModeState = { active: false, remaining_seconds: 0, end_epoch: 0, duration_hours: 2.0 };
     }
@@ -632,10 +633,16 @@ async function testOnboardingContainerInit() {
     if (res?.status === "ok") {
       _setBoxStatus("onb-srv-status", `✅ Liaison opérationnelle (${res.mode})`, true);
     } else {
-      _setBoxStatus("onb-srv-status", `❌ ${res?.details || "Échec du test"}`, false);
+      const detailsTxt = typeof res?.details === "string"
+        ? res.details
+        : (res?.details ? (res.details.message || res.details.error || JSON.stringify(res.details)) : "Échec du test");
+      _setBoxStatus("onb-srv-status", `❌ ${detailsTxt}`, false);
     }
   } catch (e) {
-    _setBoxStatus("onb-srv-status", `❌ ${e?.message || "Erreur réseau"}`, false);
+    const msg = typeof e?.message === "string" && e.message !== "[object Object]"
+      ? e.message
+      : "Erreur lors du test de liaison";
+    _setBoxStatus("onb-srv-status", `❌ ${msg}`, false);
   }
 }
 

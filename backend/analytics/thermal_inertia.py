@@ -586,10 +586,11 @@ def identify_salon_thermal_model(
             quant_offset_c=quant_offset_c,
         )
     else:
-        model = fit_1r1c_integral(buckets, masks, tau_prior_h=tau_night)
+        raw_1r1c = fit_1r1c_integral(buckets, masks, tau_prior_h=tau_night)
+        model = dict(raw_1r1c)
         inertia = classify_building_inertia(float(model["tau_slow_h"]))
         model.update({
-            "params": model,
+            "params": dict(raw_1r1c),
             "param_se": {},
             "tau_fast_h": None,
             "h_wind": 1.4,

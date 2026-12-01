@@ -14,6 +14,10 @@ export class ContainerApiClient {
     this.baseUrl = "";
     this.apiToken = "";
     this.sseSource = null;
+    this.sseUrl = "";
+    this._sseCallbacks = null;
+    this._sseReconnectTimer = null;
+    this._unloadBound = false;
   }
 
   configure(baseUrl, apiToken) {
@@ -106,18 +110,49 @@ export class ContainerApiClient {
   }
 
   openSse(onMessage, onError, onOpen) {
-    this.closeSse();
     if (typeof EventSource === "undefined") return null;
     const q = this.apiToken ? `?token=${encodeURIComponent(this.apiToken)}` : "";
     const url = `${this.baseUrl}/api/events${q}`;
-    this.sseSource = new EventSource(url);
-    this.sseSource.onopen = () => onOpen && onOpen();
-    this.sseSource.onmessage = (ev) => onMessage && onMessage(ev);
-    this.sseSource.onerror = (ev) => onError && onError(ev);
+    this._sseCallbacks = { onMessage, onError, onOpen };
+    if (this.sseSource && this.sseUrl === url && this.sseSource.readyState !== 2) {
+      return this.sseSource;
+    }
+    this.closeSse();
+    this._sseCallbacks = { onMessage, onError, onOpen };
+    if (typeof window !== "undefined" && !this._unloadBound) {
+      const cleanup = () => this.closeSse();
+      window.addEventListener("pagehide", cleanup);
+      window.addEventListener("beforeunload", cleanup);
+      this._unloadBound = true;
+    }
+    this.sseUrl = url;
+    const src = new EventSource(url);
+    this.sseSource = src;
+    src.onopen = () => this._sseCallbacks?.onOpen?.();
+    src.onmessage = (ev) => this._sseCallbacks?.onMessage?.(ev);
+    src.onerror = (ev) => {
+      const cbs = this._sseCallbacks;
+      cbs?.onError?.(ev);
+      if (this.sseSource === src && src.readyState === 2) {
+        this._teardownSseSource();
+        if (cbs && !this._sseReconnectTimer) {
+          this._sseReconnectTimer = setTimeout(() => {
+            this._sseReconnectTimer = null;
+            if (this._sseCallbacks) {
+              this.openSse(
+                this._sseCallbacks.onMessage,
+                this._sseCallbacks.onError,
+                this._sseCallbacks.onOpen,
+              );
+            }
+          }, 15000);
+        }
+      }
+    };
     return this.sseSource;
   }
 
-  closeSse() {
+  _teardownSseSource() {
     if (this.sseSource) {
       try {
         this.sseSource.close();
@@ -126,5 +161,15 @@ export class ContainerApiClient {
       }
       this.sseSource = null;
     }
+    this.sseUrl = "";
+  }
+
+  closeSse() {
+    if (this._sseReconnectTimer) {
+      clearTimeout(this._sseReconnectTimer);
+      this._sseReconnectTimer = null;
+    }
+    this._sseCallbacks = null;
+    this._teardownSseSource();
   }
 }
